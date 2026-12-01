@@ -28,7 +28,7 @@ El proyecto original es la app móvil `nexus-bi-mercaderismo-app` (React Native)
 
 ## 2. Por qué estas tecnologías (análisis de ofertas)
 
-Se revisaron 7 ofertas de empleo de Guayaquil (NexTI, Netby, Viamatica ×2, Solca, Bolsa de Valores, Pycca, Banco Bolivariano). Lo que más se repite:
+Se revisaron 7 ofertas de empleo de desarrollo de software en Guayaquil. Lo que más se repite:
 
 | Requisito | Ofertas |
 |---|---|
@@ -38,8 +38,8 @@ Se revisaron 7 ofertas de empleo de Guayaquil (NexTI, Netby, Viamatica ×2, Solc
 | JWT / OAuth2 | 4 |
 | Angular + TypeScript | 3 |
 | Git (ramas, pull requests) | 3 |
-| Clean Architecture, SOLID, pruebas unitarias | Bolsa de Valores |
-| Swagger/OpenAPI, Postman, Serilog | Viamatica, Netby |
+| Clean Architecture, SOLID, pruebas unitarias | 1 |
+| Swagger/OpenAPI, Postman, Serilog | 2 |
 
 **Conclusión:** ASP.NET Core + SQL Server + JWT + Angular, escrito con Clean Architecture y pruebas. Es la misma arquitectura que Spring Boot + MySQL + React + JWT, con otras herramientas.
 
