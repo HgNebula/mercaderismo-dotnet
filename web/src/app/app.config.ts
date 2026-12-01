@@ -11,7 +11,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     // El interceptor agrega el token a cada petición y cierra la sesión si el servidor responde 401
     provideHttpClient(withInterceptors([interceptorAuth])),
-    provideServiceWorker('ngsw-worker.js', {
+    provideServiceWorker('sw-sync.js', { // sw-sync.js = ngsw-worker.js + envío en segundo plano (ver public/sw-sync.js)
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',
     }),

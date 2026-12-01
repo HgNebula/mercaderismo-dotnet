@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -78,6 +79,16 @@ try
         .AllowAnyHeader()
         .AllowAnyMethod()));
 
+    // ---- Detrás de un proxy ----
+    // En Railway, Azure, Coolify o Caddy el HTTPS lo termina el proxy y a la API llega HTTP plano. Con estas cabeceras la API
+    // sabe que el cliente usó HTTPS y cuál es su IP real (el límite de intentos del login es por IP).
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.KnownIPNetworks.Clear();
+        o.KnownProxies.Clear();
+    });
+
     // ---- Cultura invariante ----
     // Sin esto, ASP.NET lee los números con la cultura del SERVIDOR: en un Windows en español "-2.1553" se
     // interpretaría como -21553 (el punto como separador de miles) y las coordenadas serían inválidas.
@@ -124,7 +135,8 @@ try
     {
         Migrador.Ejecutar(app.Configuration.GetConnectionString(Mercaderismo.Infrastructure.DependencyInjection.NombreCadenaDeConexion)!);
 
-        if (app.Environment.IsDevelopment())
+        // Los datos de ejemplo (usuarios con clave conocida) solo en desarrollo, o si se pide a propósito (demo pública con datos inventados).
+        if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Base:SembrarDatosDemo"))
         {
             using var alcance = app.Services.CreateScope();
             await DatosDemo.SembrarAsync(
@@ -135,6 +147,7 @@ try
     }
 
     // ---- Canalización de cada petición (el orden importa) ----
+    app.UseForwardedHeaders();
     app.UseRequestLocalization();
     app.UseExceptionHandler();
     app.UseSerilogRequestLogging();
@@ -150,11 +163,32 @@ try
         app.UseHttpsRedirection();
     }
 
+
+    // ---- La web (Angular compilada) ----
+    // En Docker la web compilada vive en wwwroot y la API la sirve: un solo contenedor, un solo dominio, sin CORS.
+    // En desarrollo no hay wwwroot (Angular corre aparte con `ng serve`) y esto no hace nada.
+    app.UseDefaultFiles();
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        // El service worker, su lista de archivos, el manifiesto y el index NUNCA se guardan en el caché del navegador:
+        // así cada teléfono detecta de inmediato lo último que se publicó (es lo que hace funcionar las actualizaciones).
+        OnPrepareResponse = contexto =>
+        {
+            var nombre = contexto.File.Name;
+            if (nombre is "sw-sync.js" or "ngsw-worker.js" or "ngsw.json" or "manifest.webmanifest" or "index.html")
+                contexto.Context.Response.Headers.CacheControl = "no-cache";
+        }
+    });
+    // UseRouting EXPLÍCITO y DESPUÉS de los archivos estáticos: si no, ASP.NET lo pone al principio, el fallback de Angular
+    // (que coincide con casi todas las rutas) queda seleccionado antes y los estáticos se saltan, devolviendo index.html para todo.
+    app.UseRouting();
     app.UseCors("Frontend");
     app.UseRateLimiter();
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
+    // Las rutas de Angular (/panel, /app/hoy...) se resuelven en el navegador: se devuelve index.html. /api y /swagger NO.
+    app.MapFallbackToFile("{*ruta:regex(^(?!api/|swagger).*$)}", "index.html");
 
     app.Run();
 }

@@ -1,0 +1,66 @@
+import { Injectable, signal } from '@angular/core';
+import { Punto } from '../../shared/geo';
+
+export interface Posicion extends Punto {
+  /** Radio de incertidumbre en metros (menor = mejor). */
+  precision: number;
+  /** Cuándo se midió (ms desde 1970). */
+  t: number;
+}
+
+export type EstadoGps = 'inactivo' | 'buscando' | 'ok' | 'denegado' | 'error';
+
+/**
+ * El GPS del navegador (`navigator.geolocation`). Funciona solo con HTTPS o `localhost`.
+ * Varias pantallas lo necesitan a la vez (mapa y marcación): se cuenta cuántas lo usan y se apaga solo cuando ya no
+ * lo usa nadie, para no gastar batería. Que el teléfono diga «estoy aquí» no es prueba de nada: la distancia
+ * que cuenta la calcula el servidor.
+ */
+@Injectable({ providedIn: 'root' })
+export class Gps {
+  readonly posicion = signal<Posicion | null>(null);
+  readonly estado = signal<EstadoGps>('inactivo');
+
+  private usuarios = 0;
+  private id: number | null = null;
+
+  /** Empieza a seguir la posición. Devuelve la función que hay que llamar al terminar. */
+  usar(): () => void {
+    this.usuarios++;
+    if (this.usuarios === 1) this.encender();
+    let liberado = false;
+    return () => {
+      if (liberado) return;
+      liberado = true;
+      this.usuarios--;
+      if (this.usuarios === 0) this.apagar();
+    };
+  }
+
+  /** Vuelve a pedir permiso/posición (por ejemplo, después de que la persona activó el GPS). */
+  reintentar(): void {
+    if (this.usuarios > 0) {
+      this.apagar();
+      this.encender();
+    }
+  }
+
+  private encender(): void {
+    if (!('geolocation' in navigator)) return this.estado.set('error');
+    if (this.estado() !== 'ok') this.estado.set('buscando');
+    this.id = navigator.geolocation.watchPosition(
+      (p) => {
+        this.posicion.set({ lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy, t: p.timestamp });
+        this.estado.set('ok');
+      },
+      (e) => this.estado.set(e.code === e.PERMISSION_DENIED ? 'denegado' : 'error'),
+      { enableHighAccuracy: true, maximumAge: 4000, timeout: 20000 },
+    );
+  }
+
+  private apagar(): void {
+    if (this.id !== null) navigator.geolocation.clearWatch(this.id);
+    this.id = null;
+    this.estado.set('inactivo');
+  }
+}

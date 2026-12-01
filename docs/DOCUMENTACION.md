@@ -3,7 +3,7 @@
 > Este documento se actualiza con cada paso. Está escrito para **entender** qué se hizo y por qué, no solo para ejecutarlo.
 > Más adelante servirá de base para una web interactiva que explique todo el proyecto.
 
-**Estado actual:** en construcción. Backend completo y preparado para marcar sin conexión (138 pruebas unitarias + 69 escenarios de punta a punta) y frontend Angular con el panel del analista (14 pruebas + recorrido en navegador). Falta la zona del mercaderista (celular, con base local y cola de envío). Última actualización: 2026-12-01.
+**Estado actual (pasos 12-13):** en construcción. Backend completo y preparado para marcar sin conexión (138 pruebas unitarias + 69 escenarios de punta a punta), panel del analista en Angular y zona del mercaderista (paso 12: plan de hoy, mapa con seguimiento, marcación con cámara y GPS, cola offline en IndexedDB), esta última verificada en un recorrido de navegador pero con 30 pruebas del frontend. Última actualización: 2026-12-01.
 
 ---
 
@@ -22,7 +22,7 @@ El proyecto original es la app móvil `nexus-bi-mercaderismo-app` (React Native)
 |---|---|---|---|
 | API (mercaderista + panel del analista) | ASP.NET Core, SQL Server, EF Core + Dapper, JWT, Swagger | 7 de 7 | **Hecha**, incluido el soporte para marcar sin conexión (138 pruebas unitarias + 69 de punta a punta) |
 | Panel web del analista | Angular + TypeScript | 3 | **Hecho** (asignación de rutas, locales, revisión con foto) |
-| App del mercaderista (celular) | Angular como app web instalable (PWA): cámara y GPS del navegador | 3 | **Siguiente** |
+| App del mercaderista (celular) | Angular como app web instalable (PWA): cámara y GPS del navegador | 3 | **Hecha** (paso 12); falta probarla en el celular real |
 | App nativa del mercaderista | Kotlin (Android) | La vacante de Android | Opcional, después |
 | Integración continua y repositorio | Git, GitHub Actions, Docker | 3 | Pendiente |
 
@@ -316,7 +316,7 @@ Hasta aquí todo era la «cocina» (la API). Este paso construye lo que se ve: u
 | Zona | Quién | Estado |
 |---|---|---|
 | `/panel` (computador) | Admin y analista: asignación de rutas, locales, revisión de marcaciones | **Hecha** |
-| `/app` (celular) | Mercaderista: plan del día, mapa, marcar con cámara y GPS | Siguiente (hoy muestra un marcador de posición) |
+| `/app` (celular) | Mercaderista: plan del día, mapa, marcar con cámara y GPS | **Hecha** (paso 12) |
 
 > **Aclaración sobre «React contra .NET».** No compiten, son capas distintas. React Native y Angular son el **frontend** (lo que se ve y se toca). Java y .NET son el **backend** (donde viven los datos y las reglas). La pareja del sistema original era React Native + Java; la de este proyecto es Angular + .NET. **No se necesita React** para la cámara: el navegador del celular ya la trae (`<input type="file" capture>` o `getUserMedia`), igual que el GPS (`navigator.geolocation`). Eso sí: cámara y GPS solo funcionan por **HTTPS** (o `localhost`).
 
@@ -424,9 +424,105 @@ Hasta aquí todo era la «cocina» (la API). Este paso construye lo que se ve: u
 
 **Qué se comprobó:** con el navegador (Edge) contra la versión de producción: sin errores de instalabilidad, el service worker queda activo, el manifiesto tiene 9 íconos (uno *maskable*) y, **con la red apagada, la aplicación carga** y muestra el login completo. En el teléfono (Brave, por cable USB y `localhost`) el menú ofrece «Instalar y crear acceso directo» con el ícono y el nombre correctos y llega a pedir la confirmación de Android, **pero la instalación como app no llegó a registrarse en el sistema**: es lo esperable con `localhost`, porque el paquete se construye en un servidor externo que no puede ver el computador. Queda por **comprobar la instalación completa cuando haya una dirección HTTPS pública**.
 
+### Paso 12: la zona del mercaderista (offline-first, mapa con seguimiento)
+
+**Qué hay** (`web/src/app/features/mercaderista/`, `core/local/`): cuatro pantallas dentro de un marco con barra de navegación flotante.
+
+| Pantalla | Qué hace |
+|---|---|
+| **Hoy** (`hoy.ts`) | Línea de tiempo de las visitas del día, anillo de avance, tarjeta de «siguiente parada» con «Ir ahora» / «Marcar». Lee de IndexedDB: abre al instante y sin señal |
+| **Mapa** (`mapa.ts`) | Paradas numeradas unidas por la ruta del día. Tocar una parada abre su hoja; **Iniciar ruta** arranca el seguimiento tipo Uber: camino por calles, distancia y tiempo que bajan con el GPS, cámara que sigue a la persona, recálculo si se desvía más de 80 m, y a ≤ 200 m el panel cambia a **¡Llegaste!** con el botón de marcar |
+| **Marcar** (`marcar.ts`) | GPS + foto de la cámara (`<input capture>`), justificación si la guía dice que está lejos. **Solo guarda en el teléfono**; el envío lo hace la cola |
+| **Envíos** (`envios.ts`) | Cuántas marcaciones esperan y desde hace cuánto, estado del almacenamiento, rechazadas con su motivo (reintentar / descartar), copia de seguridad `.json`, cuenta |
+
+**Esquema de IndexedDB** (`core/local/db.ts`, Dexie, `version(1)`):
+
+| Tabla | Clave | Índices | Contenido |
+|---|---|---|---|
+| `plan` | `usuario\|planId` | `usuario`, `fecha` | Copia del plan de hoy (visita + datos del local) |
+| `cola` | `clienteId` (GUID) | `usuario`, `estado`, `planId`, `capturadoEn` | Marcación + **foto (Blob)** + estado + intentos + último error + respuesta del servidor |
+| `meta` | `clave` | | Última sincronización, etc. |
+
+**Máquina de estados de una marcación:** `PENDIENTE_ENVIO → ENVIANDO → ENVIADA`, o `→ ERROR` si el servidor la rechaza (400/403/404/409…). Un fallo de red, de servidor (5xx), de límite (429) o de sesión (401) **no** es culpa de la marcación: vuelve a `PENDIENTE_ENVIO`. Si la app muere con una marcación en `ENVIANDO`, al abrir vuelve a `PENDIENTE_ENVIO` y se reenvía con el **mismo `clienteId`** (el servidor ya sabe ignorar duplicados, paso 10).
+
+**Dos piezas puras que se prueban sin Angular:** `derivarVisita` (qué toca marcar combinando el estado del servidor con lo que el teléfono guardó y aún no envió: una entrada guardada hace que toque la salida, una salida guardada cierra la visita como `REALIZADA` *provisional*) y `clasificarFallo`.
+
+> **Concepto: la base local es la fuente de verdad de la pantalla.** Las pantallas nunca esperan a la red: leen de IndexedDB y la sincronización corre aparte. Lo que la persona hace se escribe **primero** en la base y después se intenta enviar. Es lo que hace que «sin conexión» no sea un caso especial.
+
+> **Concepto: seguimiento «tipo Uber».** Tres piezas: (1) `navigator.geolocation.watchPosition` entrega la posición cada pocos segundos (`gps.ts`, con un contador de usuarios para apagarlo cuando nadie lo usa); (2) el camino por calles viene de OSRM (`rutas.ts`) y se dibuja con Leaflet; (3) la distancia que falta se calcula **sobre la ruta**: se busca el vértice más cercano a la persona y se suma lo que queda desde ahí (`metrosRestantes`). Sin servicio de rutas se cae a una línea recta y el seguimiento y el «llegaste» siguen funcionando, porque usan la distancia directa y no necesitan internet. **La distancia del cliente es solo una guía: la que valida la marcación sigue siendo la del servidor.**
+
+**Diseño («Bruma»):** minimalismo (tipografía grande, aire, una sola tarjeta destacada, el recorrido como línea de tiempo sin cajas) + vidrio líquido solo en lo que flota (barra de navegación con una «gota» que se desliza, panel y HUD del mapa, chip de estado). Estilos en `src/mercaderista.css`, todo bajo `.merca` para no tocar el panel.
+
+**Dependencias nuevas:** `dexie` (IndexedDB), `leaflet` (mapa), `@types/leaflet`, `fake-indexeddb` (pruebas). Mosaicos del mapa: OpenStreetMap con un filtro CSS que los desatura (los de CARTO ya exigen clave). Rutas: servidor de **demostración** de OSRM (`router.project-osrm.org`: sin clave ni garantías; para producción, uno propio o de pago). Las coordenadas de la persona viajan a ese servicio al calcular la ruta: es un dato a tener en cuenta antes de usarlo con usuarios reales.
+
+**Cómo se probó (2026-12-01, Edge headless por CDP contra la API y SQL Server reales):** login → Hoy (plan guardado en IndexedDB) → Mapa con seguimiento (ruta por calles de 4,9 km, «Llegas en 10 min») → GPS simulado a 30 m → «¡Llegaste!» → **red cortada de verdad** (service worker en bypass + `offline`) → marcar salida con foto → queda `PENDIENTE_ENVIO` con 1 intento y el mensaje «No se pudo conectar con el servidor» → se restablece la red → pasa a `ENVIADA` (válida, 17,6 m) y la visita pasa a `REALIZADA` con 1/2 en el anillo. Sin errores en la consola. **Las pruebas unitarias nuevas (`cola.spec.ts`, `geo.spec.ts`) se ejecutaron después, ver el paso 14.
+
+### Paso 13: instalar desde un link, actualización obligatoria y envío con la app cerrada
+
+**El objetivo de fondo:** con una app nativa distribuida como APK, cada arreglo exige un APK nuevo y un link nuevo para todos los mercaderistas. Aquí se instala **una vez** desde un link y los arreglos llegan solos. Se comparó con el patrón habitual de una app Android nativa: usa un **SyncAdapter** de Android con un flag por tabla (`ESTADO_SYNC`) para lo pendiente, y un **ForceUpdateChecker** (Firebase Remote Config) para forzar la actualización. Esta etapa replica las tres ideas en la web.
+
+| Pieza | App Android nativa (APK) | Esta app (PWA) |
+|---|---|---|
+| Lo pendiente | Fila SQLite con flag `ESTADO_SYNC` | Fila en IndexedDB con estado `PENDIENTE_ENVIO` |
+| Enviar con la app cerrada | SyncAdapter del sistema | **Background Sync** (`public/sw-sync.js`) en Chrome/Edge/Brave-no (ver abajo); en iPhone/Firefox no existe |
+| Actualización obligatoria | Firebase Remote Config + `ForceUpdateChecker` | `GET /api/version` + `VERSION_APP` (pantalla «Necesitas actualizar») |
+| Instalar | APK descargado por link | `/instalar` + botón «Instalar» (`beforeinstallprompt`) |
+
+**1. Instalar desde un link** (`core/instalacion.ts`, `features/instalar/`). El link que se le pasa al mercaderista es `https://…/instalar`: una página pública con el botón **Instalar la app** (Chrome/Android muestra el diálogo del navegador y construye un paquete propio, WebAPK, con ícono y pantalla completa). En iPhone no existe ese botón: la página explica Compartir → «Agregar a pantalla de inicio». Dentro de la app, la pantalla Hoy muestra un banner «Instala la app» mientras no esté instalada (se puede ocultar). Sigue valiendo lo del paso 11: la instalación completa necesita **HTTPS público**.
+
+**2. Actualización obligatoria** (`core/actualizacion.ts`, `core/version.ts`, `Api/Controllers/VersionController.cs`). Dos niveles:
+- *Opcional:* el aviso «Hay una versión nueva» (paso 11), para cambios menores.
+- *Obligatoria:* la API responde `GET /api/version` → `{ versionMinima, mensaje }` desde la configuración (`App:VersionMinima`, o la variable `App__VersionMinima` en Azure: **se cambia sin volver a publicar la web**). Si `VERSION_APP` (constante de la compilación, `core/version.ts`) es menor, se tapa la app con «Necesitas actualizar» y un botón que busca la versión nueva, la aplica y recarga. Se consulta al abrir, cada 30 min, al volver a la app y al volver la red.
+- **Cómo se usa:** al publicar un cambio incompatible, (1) subir `VERSION_APP` en `version.ts` y publicar la web; (2) subir `App:VersionMinima` en el servidor al mismo número. Hasta el paso 2 nadie queda bloqueado.
+- **Sin conexión nunca bloquea:** solo se bloquea con una respuesta clara del servidor. Un mercaderista sin señal sigue marcando. El bloqueo avisa que las marcaciones pendientes siguen guardadas, y es verdad: actualizar no toca IndexedDB.
+- Si el bloqueo aparece antes de que la versión nueva esté publicada, el botón dice «Todavía no se pudo descargar la versión nueva» en vez de recargar en vano.
+
+**3. Envío con la app cerrada (Background Sync)** (`public/sw-sync.js`). El service worker de la app ahora es `sw-sync.js`, que carga el de Angular (`ngsw-worker.js`) y añade el evento `sync`: al guardar una marcación la app pide `registration.sync.register('enviar-marcaciones')`; cuando vuelve internet, el navegador despierta el worker (aunque la app esté cerrada), que lee de IndexedDB lo `PENDIENTE_ENVIO` y lo envía con el mismo contrato (`clienteId` incluido). El token de la sesión se copia a IndexedDB (un worker no lee `localStorage`) y **se borra al cerrar sesión**. Si el envío falla por red, el worker lanza un error para que el navegador reintente con pausas crecientes. Es **una vía más**, no la única: siguen el reintento al abrir, al volver la red, al volver a la pestaña, cada minuto y el botón.
+- **Dónde NO funciona:** iPhone/Safari y Firefox no tienen Background Sync, y **Brave lo bloquea** (`Permission denied`). Chrome en Android sí. La app lo intenta y, si falla, simplemente quedan las otras vías.
+
+**Cómo se probó (en el TECNO LI7 real, Chrome de Android, contra la API local):**
+- El teléfono, con la versión 1 en caché, mostró «Hay una versión nueva» y al aplicarla el service worker pasó de `ngsw-worker.js` a `sw-sync.js`.
+- **Background Sync:** una marcación `PENDIENTE_ENVIO` quedó `ENVIADA` con `via: "segundo-plano"` (validada a 0 m). Nota: se probó con la página abierta; «con la app cerrada» lo da el navegador, pero no se verificó cerrándola.
+- **Actualización obligatoria:** con `VersionMinima = 2` y la app en versión 1 salió «Necesitas actualizar»; sin versión nueva publicada el botón mostró «Todavía no se pudo descargar…»; al publicar `VERSION_APP = 2`, el mismo botón actualizó y el bloqueo desapareció.
+- La página `/instalar` mostró el botón «Instalar la app» en Chrome (el evento de instalación sí llegó). **No se instaló** de verdad: falta una dirección HTTPS pública.
+- **No se pudo probar:** GPS real (Chrome y Brave dejaron el permiso de ubicación en «preguntar»; lo debe conceder la persona en el teléfono) ni la cámara real (requiere tocar el obturador).
+- Pruebas unitarias: ver el paso 14 (30 pruebas del frontend ya se ejecutan; la nueva lógica de versión/instalación aún no tiene pruebas propias).
+
+### Paso 14: pruebas que corren, integración continua y Docker
+
+**Las pruebas del frontend corren (14 → 30).** En la PC de trabajo Vitest fallaba hasta con una prueba de una línea («failed to find the current suite»). La causa no era el código: el `node_modules` de la carpeta estaba dañado. Una instalación limpia (`rm -rf node_modules && npm ci`) lo arregló. Ya pasan las del paso 12: la **cola offline sobre IndexedDB** (con `fake-indexeddb`: se guarda primero como `PENDIENTE_ENVIO`, el envío manda `clienteId` y hora de captura, sin red no se pierde nada, un rechazo del servidor pasa a `ERROR`, lo pendiente nunca se puede descartar, lo interrumpido vuelve a la cola, clasificación de fallos), `derivarVisita`, geografía y compresión de fotos.
+
+> **Detalle de las pruebas:** jsdom trae su propio `Blob` y `FormData`, incompatibles con `fake-indexeddb`; el spec los reemplaza por los de Node. Además `fake-indexeddb` no clona un Blob dos veces (un navegador real sí lo conserva: se vio en el teléfono), así que ahí solo se comprueba que la foto exista. Y la recuperación de envíos interrumpidos se extrajo a `Cola.recuperarInterrumpidas()` para poder probarla sola.
+
+**Integración continua** (`.github/workflows/ci.yml`): en cada push y pull request se ejecutan `dotnet test` (138), `ng test` (30), `ng build` y la construcción de la imagen Docker. El check en rojo avisa antes de unir cambios.
+
+**Docker** (`Dockerfile`, `docker-compose.yml`, `.env.example`). Una sola imagen en tres etapas (compilar Angular → publicar la API → runtime), donde **la API sirve también la web** desde `wwwroot`: un contenedor, un dominio, sin CORS. `docker compose up --build` levanta SQL Server + la app con datos de demostración (`Base__SembrarDatosDemo`).
+
+Cambios en la API para esto (`Program.cs`):
+- **`UseForwardedHeaders`**: detrás de Railway/Azure/Caddy el HTTPS lo termina el proxy y a la API llega HTTP; así sabe la IP real (el límite del login es por IP) y que el cliente usó HTTPS.
+- **Archivos estáticos + fallback de Angular** (`/panel`, `/app/hoy`… devuelven `index.html`; `/api` y `/swagger` no). Con cabecera `no-cache` para el service worker, `ngsw.json`, el manifiesto y el index (si no, los teléfonos no detectarían las versiones nuevas).
+- **Un fallo que solo apareció al ejecutar** (la tercera lección de este tipo): al principio TODOS los archivos devolvían `index.html`. El fallback de Angular es un *endpoint* que coincide con casi todo, y el middleware de archivos estáticos se salta las peticiones que ya tienen endpoint seleccionado. Se arregla llamando a `UseRouting()` explícitamente **después** de `UseStaticFiles()`.
+- Los datos de demostración (usuarios con clave conocida) solo en desarrollo, o con `Base__SembrarDatosDemo=true` a propósito.
+
+**Qué se verificó y qué no:** se publicó la API con la web en `wwwroot` y se comprobó por HTTP: `/`, `/app/hoy` y `/instalar` devuelven la web; los `.js`, íconos y el manifiesto llegan con su tipo correcto; `sw-sync.js` y el manifiesto con `no-cache`; `/api/nope` da 404; el login funciona. **No se pudo construir la imagen Docker ni probar `docker compose`** en la PC de trabajo (Docker Desktop no arranca ahí); la primera ejecución real será la del CI.
+
 ### Riesgos del modo sin conexión que HAY que abordar en la parte web (lista de control)
 
-> Se anotan aquí para no olvidarlos: son lo que separa una web que «a veces funciona sin internet» de una que se puede usar en la calle. **Ninguno está resuelto todavía.**
+> Se anotan aquí para no olvidarlos: son lo que separa una web que «a veces funciona sin internet» de una que se puede usar en la calle.
+>
+> **Estado tras el paso 12** (la tabla de abajo sigue siendo la lista original; esto es lo que se hizo y lo que NO se comprobó):
+>
+> | # | Estado | Qué se hizo | Qué falta comprobar |
+> |---|---|---|---|
+> | 1 | **Mitigado** | `navigator.storage.persist()` al abrir; la pantalla Envíos avisa si el navegador no lo concedió; chip y contador siempre visibles; aviso si hay marcaciones esperando ≥ 2 h; copia `.json` con fotos | En un Chrome real con la PWA instalada: ¿concede `persist()`? (en Edge headless dijo que no). Falta un botón para **importar** esa copia |
+> | 2 | **Hecho** | Foto reducida a 1280 px y JPEG 0,72 antes de guardarla (`imagen.ts`) | Probado solo con una imagen sintética; probar con la cámara real y ver el peso |
+> | 3 | **Hecho** | Un 401 deja la marcación en `PENDIENTE_ENVIO` y la cola vive en IndexedDB aparte de la sesión: cerrar sesión no la borra y se envía al volver a entrar | Probar con un token vencido de verdad |
+> | 4 | **Hecho** | Los rechazos (400/403/404/409) pasan a `ERROR` con el motivo y botones Reintentar / Descartar; foto y coordenadas se conservan | Probar de punta a punta con un plan borrado por el analista (solo cubierto por prueba unitaria sin ejecutar) |
+> | 5 | **Parcial** | Esquema versionado con Dexie (`version(1)`); el service worker no toca IndexedDB | Aún no existe una `version(2)`: el día que haya, escribir su `upgrade` y una prueba de migración con datos en la cola |
+> | 6 | **Parcial** | Mosaicos en el caché del service worker (`dataGroups`, 7 días); sin servicio de rutas se usa línea recta | No verificado: ver el mapa sin red tras visitar la zona; y que `ngsw` cachee tiles de otro origen |
+> | 7 | **Hecho** | Reintento al abrir, al volver la red, al volver a la pestaña, cada 60 s y con «Enviar ahora»; **más** Background Sync (paso 13) para enviar con la app cerrada | Solo Chrome/Edge en Android y escritorio: en iPhone, Firefox y Brave la app cerrada no envía nada |
+> | 8 | **Hecho** | Se compara la hora del teléfono con la cabecera `Date` del servidor y se avisa si difieren más de 2 min | No probado con un reloj desajustado de verdad |
+> | 9 | Abierto | — | Decidir con uso real si hace falta la app Kotlin |
 
 | # | Riesgo | Por qué importa | Cómo abordarlo |
 |---|---|---|---|
@@ -462,7 +558,7 @@ Para repetir las pruebas de punta a punta (con la API corriendo): `node tests/e2
 
 ### Pendiente
 
-- **Zona del mercaderista en Angular** (`/app`), **offline-first**: base local (IndexedDB) con cola de marcaciones `PENDIENTE_ENVIO`, plan de hoy, marcar con cámara y GPS, aviso de versión nueva (`SwUpdate`) y versión mínima, mapa con ruta, instalable como PWA. **Antes de darla por buena hay que cubrir la lista de control de riesgos del paso 10** (en especial: el navegador puede borrar datos). Es el siguiente paso.
+- **Zona del mercaderista:** hecha en el paso 12 (más instalación, actualización obligatoria y Background Sync en el paso 13). Quedan: publicar en HTTPS (Azure) para probar la instalación completa, ejecutar las pruebas nuevas (Vitest no arranca en la PC de trabajo), probarla en el celular real por USB (cámara y GPS reales, `persist()` en Chrome instalado), importar la copia `.json`, versión mínima obligatoria desde la API, orden sugerido de las paradas (hoy van en el orden que da la API), y cubrir lo marcado «no verificado» en la tabla de riesgos.
 - Pruebas de **extremo a extremo del navegador** automatizadas (Playwright): hoy el recorrido de 16 comprobaciones es un script manual.
 - Pruebas de **integración en C#** (`WebApplicationFactory` con una base de prueba): hoy los 60 escenarios de punta a punta son un script manual de Node, y la cultura y el esquema de Swagger solo se vigilan a mano.
 - Respuesta `413` para fotos demasiado grandes (hoy responde 400 con otro formato de mensaje).

@@ -31,7 +31,7 @@ createServer((req, res) => {
 
   const ext = extname(archivo)
   // El service worker y su lista de archivos NUNCA se guardan en el caché del navegador: así detectan siempre lo último que se publicó.
-  const sinCache = /ngsw(-worker)?\.js$|ngsw\.json$|manifest\.webmanifest$|index\.html$/.test(archivo)
+  const sinCache = /ngsw(-worker)?\.js$|sw-sync\.js$|ngsw\.json$|manifest\.webmanifest$|index\.html$/.test(archivo)
   res.writeHead(200, { 'Content-Type': TIPOS[ext] ?? 'application/octet-stream', 'Cache-Control': sinCache ? 'no-cache' : 'public, max-age=3600' })
   createReadStream(archivo).pipe(res)
 }).listen(PUERTO, '127.0.0.1', () => console.log(`PWA en http://localhost:${PUERTO}  (API -> :${API.port})`))

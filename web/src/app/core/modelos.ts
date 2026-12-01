@@ -118,3 +118,29 @@ export interface ResultadoRevision {
   revision: string;
   estadoDelPlan: string | null;
 }
+
+// ---- App del mercaderista (/api/mobile) ----
+export interface PlanConLocalDto {
+  planId: number;
+  estado: EstadoVisita;
+  salidaPendiente: boolean;
+  fechaPlaneada: string; // yyyy-MM-dd
+  localId: number;
+  codigo: string;
+  nombre: string;
+  ciudad: string;
+  direccion: string;
+  latitud: number;
+  longitud: number;
+}
+
+export interface MarcacionRespuesta {
+  exito: boolean;
+  tipo: 'ENTRADA' | 'SALIDA';
+  validada: boolean;
+  distanciaMetros: number;
+  mensaje: string;
+  relojSospechoso: boolean;
+  /** El servidor ya tenía esta marcación (mismo clienteId): no se guardó otra vez. */
+  duplicada: boolean;
+}
