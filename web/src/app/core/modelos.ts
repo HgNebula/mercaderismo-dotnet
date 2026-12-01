@@ -1,0 +1,120 @@
+// Los «modelos» son la forma de los datos que viajan entre la API (.NET) y Angular. Cada interfaz refleja un DTO de
+// `src/Mercaderismo.Application/Dtos` (los nombres de campo van en camelCase porque así los serializa ASP.NET Core).
+// Si un DTO cambia en la API, aquí TypeScript avisa en compilación qué pantallas hay que ajustar.
+
+export type Rol = 'ADMIN' | 'ANALISTA' | 'MERCADERISTA';
+
+export interface LoginRespuesta {
+  exito: boolean;
+  token: string;
+  username: string;
+  nombre: string;
+}
+
+export interface PaginaDto<T> {
+  items: T[];
+  pagina: number;
+  totalPaginas: number;
+  totalRegistros: number;
+}
+
+export interface MercaderistaDto {
+  id: number;
+  username: string;
+  nombre: string;
+}
+
+// ---- Locales ----
+export interface LocalDto {
+  id: number;
+  codigo: string;
+  nombre: string;
+  ciudad: string;
+  direccion: string;
+  latitud: number;
+  longitud: number;
+}
+
+export interface SolicitudLocal {
+  codigo: string;
+  nombre: string;
+  ciudad: string;
+  direccion: string;
+  latitud: number;
+  longitud: number;
+}
+
+// ---- Planes (asignación de rutas) ----
+export type EstadoVisita = 'PENDIENTE' | 'EN_CURSO' | 'REALIZADA' | 'NO_REALIZADA' | 'POR_REVISAR';
+
+export interface PlanAdminDto {
+  planId: number;
+  mercaderista: string;
+  mercaderistaNombre: string;
+  localId: number;
+  localCodigo: string;
+  localNombre: string;
+  fechaPlaneada: string; // yyyy-MM-dd
+  estado: EstadoVisita;
+  salidaPendiente: boolean;
+  tieneMarcaciones: boolean;
+}
+
+export interface SolicitudPlan {
+  mercaderista: string;
+  localId: number;
+  fechaPlaneada: string;
+}
+
+export interface SolicitudPlanCambio {
+  mercaderista?: string;
+  localId?: number;
+  fechaPlaneada?: string;
+}
+
+export interface SolicitudRango {
+  mercaderista: string;
+  localId: number;
+  fechaInicio: string;
+  fechaFin: string;
+  confirmar: boolean;
+}
+
+export interface ConflictoDeRango {
+  fecha: string;
+  mercaderista: string;
+}
+
+export interface ResultadoRango {
+  fechasACrear: string[];
+  fechasConflicto: ConflictoDeRango[];
+  creados: number;
+}
+
+// ---- Marcaciones (bandeja de revisión) ----
+export interface MarcacionAdminDto {
+  id: number;
+  planId: number | null;
+  tipo: 'ENTRADA' | 'SALIDA';
+  mercaderista: string;
+  mercaderistaNombre: string;
+  localId: number;
+  localNombre: string;
+  distanciaMetros: number;
+  validada: boolean;
+  justificacion: string | null;
+  tieneFoto: boolean;
+  creadoEn: string; // ISO 8601 en UTC: cuándo LLEGÓ al servidor
+  /** Cuándo la tomó el teléfono (solo si se envió sin conexión). */
+  capturadoEn: string | null;
+  /** La hora del teléfono no es creíble (futuro o muy antigua): hay que revisarla aunque esté dentro del margen. */
+  relojSospechoso: boolean;
+  revision: 'OK' | 'SOSPECHOSA' | null;
+  revisadoPor: string | null;
+}
+
+export interface ResultadoRevision {
+  marcacionId: number;
+  revision: string;
+  estadoDelPlan: string | null;
+}

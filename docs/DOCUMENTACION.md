@@ -1,0 +1,470 @@
+# Mercaderismo .NET: documentación del proyecto
+
+> Este documento se actualiza con cada paso. Está escrito para **entender** qué se hizo y por qué, no solo para ejecutarlo.
+> Más adelante servirá de base para una web interactiva que explique todo el proyecto.
+
+**Estado actual:** en construcción. Backend completo y preparado para marcar sin conexión (138 pruebas unitarias + 69 escenarios de punta a punta) y frontend Angular con el panel del analista (14 pruebas + recorrido en navegador). Falta la zona del mercaderista (celular, con base local y cola de envío). Última actualización: 2026-12-01.
+
+---
+
+## 1. Para qué existe este proyecto
+
+Dos objetivos al mismo tiempo:
+
+1. **Aprender y demostrar la pila .NET + SQL Server + Angular**, que es la que más piden las ofertas de desarrollo en Guayaquil.
+2. **Rehacer la app de mercaderismo** (marcación de visitas con geolocalización) con esa pila, usando un problema real que ya conozco a fondo.
+
+El proyecto original es la app móvil `nexus-bi-mercaderismo-app` (React Native) con su backend en Spring Boot (`TesisBI2`). **No se modifica**: este proyecto es nuevo, con su propia base de datos y sin datos reales.
+
+**Hoja de ruta: cada pieza practica lo que piden las vacantes**
+
+| Pieza | Tecnología | Vacantes que lo piden | Estado |
+|---|---|---|---|
+| API (mercaderista + panel del analista) | ASP.NET Core, SQL Server, EF Core + Dapper, JWT, Swagger | 7 de 7 | **Hecha**, incluido el soporte para marcar sin conexión (138 pruebas unitarias + 69 de punta a punta) |
+| Panel web del analista | Angular + TypeScript | 3 | **Hecho** (asignación de rutas, locales, revisión con foto) |
+| App del mercaderista (celular) | Angular como app web instalable (PWA): cámara y GPS del navegador | 3 | **Siguiente** |
+| App nativa del mercaderista | Kotlin (Android) | La vacante de Android | Opcional, después |
+| Integración continua y repositorio | Git, GitHub Actions, Docker | 3 | Pendiente |
+
+## 2. Por qué estas tecnologías (análisis de ofertas)
+
+Se revisaron 7 ofertas de empleo de Guayaquil (NexTI, Netby, Viamatica ×2, Solca, Bolsa de Valores, Pycca, Banco Bolivariano). Lo que más se repite:
+
+| Requisito | Ofertas |
+|---|---|
+| C# / .NET / ASP.NET Core | 7 de 7 |
+| API REST | 6 |
+| SQL Server (procedimientos almacenados, índices, optimización) | 5 |
+| JWT / OAuth2 | 4 |
+| Angular + TypeScript | 3 |
+| Git (ramas, pull requests) | 3 |
+| Clean Architecture, SOLID, pruebas unitarias | Bolsa de Valores |
+| Swagger/OpenAPI, Postman, Serilog | Viamatica, Netby |
+
+**Conclusión:** ASP.NET Core + SQL Server + JWT + Angular, escrito con Clean Architecture y pruebas. Es la misma arquitectura que Spring Boot + MySQL + React + JWT, con otras herramientas.
+
+## 3. Qué se copia del sistema original
+
+Del backend en Spring Boot se tomaron **las reglas de negocio**, no el código:
+
+| Regla | Origen |
+|---|---|
+| Login por usuario y contraseña, solo para rol `MERCADERISTA`; devuelve un token JWT | `MobileAuthController` |
+| El mercaderista ve sus puntos del día, de la semana y su historial | `MobileController` + `PlanSemanalService` |
+| Marcar **entrada** o **salida** en un local | `MarcacionService` |
+| La distancia al local se calcula **en el servidor**; dentro de **200 m** la marcación es válida | `Constantes.MARGEN_GEOFENCE_METROS` |
+| Fuera de rango: pide justificación y la visita queda en **POR_REVISAR** | `MarcacionService.registrar` |
+| Visita completa (`REALIZADA`) solo con una **salida válida**; entrada válida deja `EN_CURSO` | `MarcacionService.registrar` |
+| Un analista revisa las marcaciones dudosas y las aprueba o marca como sospechosas | `MarcacionService.revisar` |
+
+Estados de una visita: `PENDIENTE → EN_CURSO → REALIZADA`, o `POR_REVISAR` si se marcó fuera de rango, o `NO_REALIZADA`.
+
+## 4. Bitácora (paso a paso)
+
+> Cada entrada explica **qué se hizo, por qué y cómo comprobarlo**.
+
+### Paso 0: preparar el entorno
+
+Se instalan las herramientas que no estaban en este equipo:
+
+| Herramienta | Para qué sirve |
+|---|---|
+| **.NET SDK 10** | Compilar y ejecutar C# y ASP.NET Core. La 10 es una versión de soporte largo (LTS) |
+| **SQL Server Express** (quedó la versión 2025) | La base de datos (gratuita, limitada a 10 GB, suficiente para aprender) |
+| **Angular CLI** | Crear y compilar el frontend |
+
+**Resultado:**
+
+- **.NET SDK 10.0.404:** instalado con `winget install Microsoft.DotNet.SDK.10`.
+- **SQL Server Express:** la instalación automática con winget **falló** (código 1009): el instalador necesita permisos de administrador, que una sesión automática no puede aceptar, y Windows tenía un reinicio pendiente. Se resolvió instalándolo a mano con doble clic. Quedó **SQL Server 2025 Express (versión 17.0.1000.7)**, instancia `SQLEXPRESS`, administrada por el usuario de Windows del equipo. Se comprobó la conexión desde una consola. (El plan decía 2022; es la versión que ofrece hoy el instalador de Microsoft y funciona igual para este proyecto.)
+- **HeidiSQL** (ya instalado antes) sirve como visor de la base: se conecta a SQL Server igual que a MySQL.
+- **Angular CLI:** pendiente.
+
+> **Concepto: ¿qué es una instalación "silenciosa"?** `winget install ... --silent` instala sin ventanas. Si el instalador pide elevar permisos (el aviso de Windows "¿Permitir cambios?"), una sesión sin pantalla no puede aceptarlo y falla.
+
+### Paso 1: la estructura de la solución (Clean Architecture)
+
+Se creó una **solución** (`Mercaderismo.sln`) con cinco proyectos. La regla de la Clean Architecture es que **las dependencias solo apuntan hacia adentro**: lo de afuera conoce lo de adentro, nunca al revés.
+
+```
+Mercaderismo.Api  ───────────►  Mercaderismo.Application  ───►  Mercaderismo.Domain
+   (HTTP, Swagger)               (casos de uso, interfaces)       (reglas del negocio)
+        │                                  ▲
+        └────►  Mercaderismo.Infrastructure ┘
+               (SQL Server, JWT, archivos)
+```
+
+| Proyecto | Qué contiene | Depende de |
+|---|---|---|
+| `Mercaderismo.Domain` | Entidades y reglas de negocio puras. **No depende de nada**: ni de la base de datos ni de la web | nada |
+| `Mercaderismo.Application` | Los casos de uso ("iniciar sesión", "marcar entrada") y las interfaces que necesitan | Domain |
+| `Mercaderismo.Infrastructure` | Lo técnico: Entity Framework, Dapper, SQL Server, JWT | Application |
+| `Mercaderismo.Api` | Los controladores HTTP, Swagger, la configuración | Application, Infrastructure |
+| `Mercaderismo.Domain.Tests` | Pruebas unitarias (xUnit) | Domain |
+
+**Por qué así:** si mañana cambia la base de datos o el framework web, las reglas del negocio no se tocan. Y las reglas se pueden probar sin levantar nada (ni base de datos, ni servidor).
+
+*Comparación con Spring Boot:* `Domain` ≈ las entidades y la lógica de `service`; `Application` ≈ las interfaces de `service`/`repository`; `Infrastructure` ≈ las implementaciones JPA; `Api` ≈ los `@RestController`.
+
+### Paso 2: el dominio y sus pruebas
+
+Archivos en `src/Mercaderismo.Domain`:
+
+| Archivo | Qué hace |
+|---|---|
+| `Servicios/Geolocalizacion.cs` | Calcula la distancia entre dos coordenadas con la **fórmula de Haversine** y decide si cae dentro del margen de **200 m** |
+| `Entidades/Marcacion.cs` | Al registrar una marcación calcula la distancia y si es válida. La justificación solo se guarda si estaba fuera de rango. Un analista puede revisarla (`OK` o `SOSPECHOSA`) |
+| `Entidades/PlanSemanal.cs` | `AplicarMarcacion` decide el nuevo estado de la visita (ver tabla abajo) |
+| `Entidades/Usuario.cs`, `Local.cs` | Datos básicos |
+| `Enumeraciones/` | `Rol`, `TipoMarcacion`, `EstadoVisita` |
+
+**Cómo cambia el estado de una visita:**
+
+| Marcación | ¿Dentro de 200 m? | Estado resultante | ¿Falta la salida? |
+|---|---|---|---|
+| Entrada | Sí | `EnCurso` | Sí |
+| Salida | Sí | `Realizada` | No |
+| Entrada | No | `PorRevisar` | Sí |
+| Salida | No | `PorRevisar` | No |
+
+> **Concepto: ¿qué es la fórmula de Haversine?** La Tierra es casi una esfera, así que la distancia entre dos puntos no se mide con Pitágoras. Haversine calcula la distancia más corta sobre la superficie de una esfera a partir de las latitudes y longitudes. Para cientos de metros, el error es insignificante.
+
+> **Concepto: ¿por qué se calcula en el servidor?** Si la app dijera "estoy dentro del local", cualquiera podría modificarla para mentir. Por eso la app solo manda sus coordenadas y **el servidor decide**.
+
+**Pruebas (20, todas pasan):** mismo punto = 0 m; un grado de latitud ≈ 111 km; distancia simétrica; el límite exacto de 200 m es válido y 200,1 m no; una marcación a ~100 m es válida y a ~500 m no; la justificación se descarta si estaba dentro; las cuatro combinaciones de la tabla de estados.
+
+Para ejecutarlas: `dotnet test` desde la carpeta del proyecto.
+
+> **Concepto: ¿qué es una prueba unitaria?** Es un pequeño programa que llama a una pieza de código con datos conocidos y comprueba el resultado. Si alguien rompe una regla sin querer, la prueba falla y avisa antes de que llegue a producción.
+
+### Paso 3: los casos de uso (capa Application)
+
+Un **caso de uso** es una acción completa que el sistema ofrece: "iniciar sesión", "ver mi plan de hoy", "marcar entrada". Cada uno vive en una clase de `src/Mercaderismo.Application/Servicios`.
+
+| Caso de uso | Qué hace | Reglas que aplica |
+|---|---|---|
+| `AutenticacionServicio` | Login de la app móvil | Solo rol Mercaderista (si no, 403). El mensaje de error es el mismo para "no existe", "inactivo" y "clave mala" (no se revela cuál). Si el usuario no existe se verifica igual contra un hash de relleno, para que **tarde lo mismo** y no se pueda descubrir qué usuarios existen midiendo el tiempo |
+| `PlanServicio` | Plan de hoy, de la semana y historial | "Hoy" es la fecha de **Ecuador** (UTC-5), no la del servidor. La semana va de lunes a domingo |
+| `MarcacionServicio` | Registrar una entrada o salida | Valida tipo, coordenadas y foto; comprueba que el plan **pertenezca al usuario** y al local; calcula la distancia en el servidor; guarda marcación y cambio de estado **juntos** |
+
+**Las "puertas" (interfaces).** Los casos de uso no conocen SQL Server ni el sistema de archivos: piden lo que necesitan mediante interfaces (`IPlanRepositorio`, `IAlmacenFotos`, `IGeneradorToken`...), y la capa Infrastructure las implementa. Por eso las reglas se prueban con implementaciones falsas, sin base de datos.
+
+> **Concepto: inyección de dependencias.** En vez de que una clase cree lo que necesita (`new PlanRepositorio()`), lo recibe en su constructor. Quien arma las piezas es el contenedor de .NET (`DependencyInjection.cs`). Es lo mismo que `@Autowired` en Spring.
+
+**Una mejora respecto al sistema original:** el servicio de Spring no comprobaba de quién era el plan al marcar, así que un mercaderista podía marcar sobre el plan de otro (*broken access control*, el riesgo nº 1 de OWASP). Aquí se comprueba y hay una prueba que lo cubre.
+
+**Defensa de la foto:** el tipo de archivo que declara el cliente (`Content-Type`) lo puede escribir cualquiera. Además de aceptar solo JPEG, PNG y WebP, el servidor mira los **primeros bytes** del archivo (`FirmaDeImagen.cs`): un `.exe` disfrazado de `image/jpeg` empieza con `MZ`, no con `FF D8 FF`, y se rechaza.
+
+**Pruebas de esta capa: 43**, todas con dobles de prueba (NSubstitute) y un reloj falso para las fechas.
+
+### Paso 4: la base de datos y la capa Infrastructure
+
+**Scripts versionados (DbUp).** Las tablas no las crea Entity Framework: las crean scripts `.sql` numerados en `src/Mercaderismo.Infrastructure/Scripts`. Al iniciar en desarrollo, `Migrador.cs` crea la base si no existe y ejecuta los scripts pendientes; DbUp anota los ya aplicados en la tabla `dbo.SchemaVersions`, así **cada script corre una sola vez**. Regla de oro: *nunca se edita un script ya aplicado*; un cambio nuevo va en un script nuevo (003, 004...).
+
+| Script | Qué crea |
+|---|---|
+| `001_crear_tablas.sql` | `Usuarios`, `Locales`, `PlanesSemanales`, `Marcaciones`, con claves primarias y foráneas, restricciones `CHECK` (rol, estado, rango de coordenadas) e índices |
+| `002_procedimientos_plan.sql` | `usp_PlanPorRango` y `usp_PlanHistorial` (procedimientos almacenados) |
+
+**La regla "un punto, una visita por día"** no está solo en el código: es una restricción `UNIQUE (LocalId, FechaPlaneada)` en la base. Así la regla se cumple aunque alguien escriba directo en la tabla.
+
+> **Concepto: procedimiento almacenado.** Es una consulta guardada dentro de la base de datos, con nombre y parámetros. Ventajas: el SQL queda en un solo lugar, se puede optimizar sin recompilar la API y se puede dar permiso de ejecución sin dar acceso a las tablas.
+
+**Entity Framework y Dapper juntos, a propósito** (`PlanRepositorio.cs`):
+
+| Herramienta | Se usa para | Por qué |
+|---|---|---|
+| **Entity Framework Core** | Traer un plan y modificarlo; guardar la marcación | Sigue los cambios de los objetos y los guarda de forma atómica (todo o nada) |
+| **Dapper** + procedimiento almacenado | Las listas de lectura (plan de hoy, semana, historial) | Rápido, con el SQL escrito a mano en la base |
+
+**Seguridad (`Seguridad/`)**: contraseñas con **BCrypt** (lento a propósito y con sal aleatoria; el mismo formato de Spring Security, así los hashes del sistema original serían compatibles) y tokens **JWT** firmados con HS256.
+
+> **Concepto: JWT.** Un texto con tres partes (cabecera, datos, firma). Cualquiera puede *leer* los datos (usuario, rol, vencimiento) pero nadie puede *modificarlos* sin la clave secreta, porque la firma dejaría de coincidir. El servidor no guarda sesiones: valida la firma en cada petición.
+
+**La clave del JWT nunca está en el repositorio.** En desarrollo se guarda con `dotnet user-secrets` (fuera de la carpeta del proyecto) y en producción iría en una variable de entorno o en un almacén de secretos.
+
+**Fotos**: `AlmacenFotosLocal` las guarda en `App_Data/fotos` con un nombre generado por el servidor (un GUID), nunca el que envía el cliente, para que nadie pueda escribir fuera de la carpeta. Está detrás de la interfaz `IAlmacenFotos`: para producción se cambiaría por una implementación que suba a la nube sin tocar los casos de uso.
+
+**Datos de ejemplo** (`DatosDemo.cs`): solo en desarrollo y solo si la base está vacía. Usuarios `admin / admin1234`, `analista / analista1234` y `merca_test / test1234`; cuatro locales ficticios en Guayaquil y un plan semanal. Son datos inventados, sin nada del sistema real.
+
+### Paso 5: la API (capa Api)
+
+Los endpoints replican el contrato de la API original (mismas rutas, mismos nombres de campo y mismos mensajes), de modo que la app móvil existente podría apuntar a esta API cambiando solo la dirección.
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /api/mobile/auth/login` | Devuelve el token JWT. Máximo 10 intentos por minuto y por IP |
+| `GET /api/mobile/plan-semanal/hoy` | Los puntos de hoy |
+| `GET /api/mobile/plan-semanal/semana` | Los puntos de la semana |
+| `GET /api/mobile/plan-semanal/historial` | Semanas anteriores |
+| `POST /api/mobile/marcaciones` | Registra entrada o salida (formulario con foto, máximo 10 MB) |
+| `GET /api/mobile/marcaciones` | Historial de marcaciones |
+
+Todo lo de `/api/mobile` exige un token de rol `MERCADERISTA`, y el usuario sale **del token**, nunca de un dato que envíe el cliente.
+
+**Cómo se arma cada petición (`Program.cs`, el orden importa):** localización → manejo de errores → registro (Serilog) → CORS → límite de intentos → autenticación → autorización → controladores.
+
+- **Un solo lugar para los errores** (`ManejadorDeErrores.cs`): los controladores no tienen `try/catch`; lanzan una excepción del dominio y el manejador la traduce a `400/401/403/404`. Cualquier fallo inesperado responde `500` con un mensaje genérico (el detalle va solo al registro, para no revelar rutas ni consultas).
+- **Swagger** (`/swagger`, solo en desarrollo): documentación interactiva con botón *Authorize* para pegar el token.
+- **Serilog**: registros en consola y en archivo diario dentro de `logs/`.
+- **CORS**: solo el origen `http://localhost:4200` (el futuro frontend de Angular) puede llamar a la API desde un navegador.
+
+### Paso 6: prueba de punta a punta (y un fallo que solo apareció aquí)
+
+Con la API corriendo contra SQL Server se probaron 14 escenarios con peticiones reales.
+
+| Escenario | Resultado |
+|---|---|
+| Login correcto, clave mala, usuario inexistente, usuario admin, sin datos, inyección SQL | 200, 401, 401 (mismo mensaje), 403, 400, 401 |
+| Plan sin token y con token falso | 401 |
+| Entrada válida → salida válida | Visita `EN_CURSO` y luego `REALIZADA` |
+| Entrada a 500 m con justificación | Se guarda y la visita queda `POR_REVISAR` |
+| Marcar sobre el plan de otro mercaderista | 403 |
+| Plan de otro local | 400 |
+| Ejecutable disfrazado de JPEG, sin foto, coordenadas imposibles, local inexistente | 400, 400, 400, 404 |
+| Foto de más de 10 MB | Rechazada |
+| 12 intentos de login seguidos | Del 5.º en adelante, 429 |
+
+**El fallo que encontró la prueba real:** al principio, *toda* marcación con coordenadas válidas se rechazaba con "Las coordenadas no son válidas". Windows está en español y allí el separador decimal es la coma: ASP.NET leyó `-2.1553` con la cultura del servidor y lo interpretó como `-21553` (el punto como separador de miles). Las 63 pruebas unitarias no podían verlo, porque no pasan por el *binding* de la petición HTTP. La solución fue fijar la **cultura invariante** (`Program.cs`): el contrato de la API es siempre con punto decimal, sin importar el idioma del servidor.
+
+> **Lección:** las pruebas unitarias no sustituyen a las de integración. Un fallo de configuración regional solo aparece al ejecutar el sistema completo, y en producción (otro idioma de servidor) habría sido un incidente real.
+
+### Paso 7: la API de administración (el panel del analista)
+
+Hasta aquí solo existía lo que usa el **mercaderista**. Falta lo que hace el **analista**: decidir quién visita qué local y revisar las marcaciones dudosas. Es el equivalente a los controladores `PlanSemanalController`, `LocalController` y `MarcacionController` del sistema original, y es lo que consumirá el frontend de Angular.
+
+**Qué se agregó en cada capa** (la regla de las dependencias sigue igual; solo se añadieron piezas):
+
+| Capa | Piezas nuevas |
+|---|---|
+| Domain | `RangoDeFechas` (los días de un rango, máximo 366); `PlanSemanal.Crear`, `CerrarComoRealizada`, `MarcarNoRealizada` |
+| Application | `LocalServicio`, `PlanAdminServicio`, `MarcacionAdminServicio`; `IniciarSesionPanelAsync`; la excepción `ConflictoException` (HTTP 409); DTOs en `DtosAdmin.cs`; interfaces ampliadas |
+| Infrastructure | Script `003_procedimientos_admin.sql` (índice y dos procedimientos paginados); repositorios ampliados; `AppDbContext` traduce el error de clave duplicada; `AlmacenFotosLocal.AbrirAsync` |
+| Api | `AutenticacionController`, `LocalesController`, `PlanesController`, `MarcacionesController`; política de autorización `Panel` |
+
+**Los endpoints** (todos, salvo el login, exigen un token de rol `ADMIN` o `ANALISTA`):
+
+| Método y ruta | Qué hace | Errores que puede dar |
+|---|---|---|
+| `POST /api/auth/login` | Login del panel (10 intentos/min por IP) | 400, 401, 403 (un mercaderista no entra), 429 |
+| `GET /api/locales` | Lista los puntos de venta | |
+| `POST /api/locales` | Crea un local (el código se guarda en mayúsculas) | 400 datos o coordenadas inválidas, 409 código repetido |
+| `GET /api/planes-semanales?desde&hasta&pagina` | Lista paginada (50 por página); sin fechas: hoy −7 días a hoy +14 | 400 |
+| `GET /api/planes-semanales/mercaderistas` | Mercaderistas activos (para el selector) | |
+| `POST /api/planes-semanales` | Asigna un punto a un mercaderista un día | 400, 404, **409** ese punto ya tiene visita ese día |
+| `POST /api/planes-semanales/rango` | Asigna el mismo punto cada día de un rango; con `confirmar: false` solo hace la **vista previa** | 400, 404 |
+| `PUT /api/planes-semanales/{id}` | Cambia mercaderista, local o fecha | 404, 409 (hay choque o ya tiene marcación) |
+| `DELETE /api/planes-semanales/{id}` | Elimina la asignación | 404, 409 (ya tiene marcación) |
+| `GET /api/marcaciones/por-revisar?pagina` | Bandeja: fuera de rango y sin revisar | |
+| `GET /api/marcaciones/{id}/foto` | La foto, para decidir con evidencia | 404 |
+| `PUT /api/marcaciones/{id}/revisar` | Aprueba (`OK`) o rechaza (`SOSPECHOSA`) | 400, 404, 409 (ya revisada) |
+
+#### Conceptos nuevos, uno por uno
+
+> **Concepto: política de autorización.** En vez de escribir `[Authorize(Roles = "ADMIN,ANALISTA")]` en cada controlador, se define **una vez** una política llamada `Panel` en `Program.cs` y los controladores solo dicen `[Authorize(Policy = "Panel")]`. Si mañana el rol `SUPERVISOR` también puede entrar al panel, se cambia en un solo lugar. (En Spring Security sería una expresión `hasAnyRole` centralizada.)
+
+> **Concepto: 400 contra 409.** Un `400` significa «la petición está mal escrita» (falta un campo, una fecha imposible). Un `409 Conflict` significa «la petición está bien, pero el estado actual de los datos no la permite»: ese punto **ya** está asignado ese día. El frontend reacciona distinto: con un 400 resalta el campo; con un 409 muestra quién tiene ya ese punto.
+
+> **Concepto: vista previa y confirmar (*dry run*).** Antes de crear 31 asignaciones, el panel pide el rango con `confirmar: false`: la API responde qué días se crearían y cuáles chocan **sin escribir nada**. El analista revisa y recién entonces se vuelve a llamar con `confirmar: true`. Al confirmar, los días libres se crean **todos en una sola transacción** (todo o nada) y los que chocan se omiten. Es un patrón útil siempre que una operación afecte a muchas filas.
+
+> **Concepto: defensa en profundidad (la regla «un punto, una visita por día» se protege dos veces).**
+> 1. **En el código** (`PlanAdminServicio`): se comprueba antes de guardar, para dar un mensaje claro («asignado a Mercaderista Prueba»).
+> 2. **En la base de datos** (`UNIQUE (LocalId, FechaPlaneada)`): es la garantía real. Dos analistas que pulsan «guardar» al mismo tiempo pasan ambos la comprobación 1 (ninguno ve aún lo del otro); la restricción frena al segundo. SQL Server responde con el error 2627 y `AppDbContext.GuardarCambiosAsync` lo traduce a un `409` limpio en lugar de un `500`. En el sistema original esta regla solo existía en el código, así que esa carrera sí podía duplicar filas.
+
+> **Concepto: paginación con `OFFSET / FETCH`.** La lista de planes puede tener miles de filas; el panel pide de 50 en 50. El procedimiento `usp_PlanesAdmin` devuelve **dos resultados**: el total (para saber cuántas páginas hay) y solo la página pedida. Dapper los lee con `QueryMultiple`. Dos detalles importantes: (a) el `ORDER BY` incluye el `Id` como **desempate**; sin él, SQL Server puede ordenar filas iguales de forma distinta en cada consulta y la paginación repetiría o saltaría filas; (b) el índice `IX_Planes_Fecha ... INCLUDE (Mercaderista, LocalId, Estado)` es un **índice cubriente**: la lista se resuelve leyendo solo el índice, sin ir a la tabla.
+
+> **Concepto: defensa contra *path traversal*.** `GET /api/marcaciones/{id}/foto` abre un archivo del disco. Si el nombre del archivo se tomara tal cual de la base, alguien podría guardar `..\..\appsettings.json` y leer secretos. `AlmacenFotosLocal.AbrirAsync` solo abre nombres con la forma exacta que genera el servidor (32 caracteres hexadecimales y extensión `jpg/png/webp`); cualquier otro se trata como «no existe».
+
+#### Decisiones de diseño (por si cambian de idea)
+
+| Decisión | Por qué |
+|---|---|
+| Aprobar (`OK`) deja la visita **REALIZADA** y ya no pide salida | Es lo que hace el sistema original (`aprobarRevision`) |
+| Rechazar (`SOSPECHOSA`) deja la visita **NO_REALIZADA** | **Desviación a propósito:** el original solo marcaba la revisión y la visita se quedaba en `POR_REVISAR` para siempre. Aquí el rechazo cierra el ciclo; es un cambio de una línea si se prefiere el comportamiento original |
+| Una marcación ya revisada no se puede revisar otra vez (409) | Evita que dos analistas se pisen; el original lo permitía |
+| Solo se revisan marcaciones fuera de rango | Una marcación válida no tiene nada que revisar |
+| Un plan con marcación no se edita ni se borra (409) | Dejaría la marcación apuntando a un local y fecha que ya no corresponden (igual que el original) |
+| Se rechazan las coordenadas (0, 0) al crear un local | Es un punto en el océano: casi seguro «no se llenó», y el geofence lo haría imposible de cumplir |
+| Máximo 366 días por rango | Más que eso casi seguro es un error de tecleo (2026 por 2062) |
+| Solo se asigna a usuarios **activos** con rol `MERCADERISTA` | No tiene sentido asignar una ruta a un analista o a una cuenta desactivada |
+
+**Pruebas de esta etapa:** 28 de dominio y 91 de aplicación (antes 63 en total). Cubren cada regla de la tabla anterior, además de: la vista previa **no** llama a `Agregar` ni a `GuardarCambios`; el rango confirmado guarda **una sola vez**; cambiar solo el mercaderista de un plan no «choca consigo mismo».
+
+### Paso 8: prueba de punta a punta del panel (y otro fallo que solo apareció al ejecutar)
+
+Con la API corriendo contra SQL Server se ejecutó un script (`tests/e2e/e2e-admin.mjs`, Node) con **60 escenarios** de peticiones HTTP reales. Resumen por grupos:
+
+| Grupo | Qué se comprobó | Resultado |
+|---|---|---|
+| Seguridad por rol (11) | El mercaderista no entra al panel (403); el analista no entra a la app móvil (403); sin token o con token falso (401); clave mala (401) | Todo correcto |
+| Locales (7) | Crear, código repetido con otra capitalización (409), latitud 95, coordenadas (0,0), sin nombre (400) | Todo correcto |
+| Asignar un día (5) | Crear (201), mismo punto y día (409 **con el nombre de quien lo tiene**), asignar a un analista (400), local inexistente (404), fecha mal escrita (400) | Todo correcto |
+| Rango (7) | La vista previa **no escribió nada**; confirmar crea solo los días libres; repetir el rango: 0 creados y 5 conflictos; rangos inválidos (400) | Todo correcto |
+| Paginación (5) | 120 filas en 3 páginas de 50, 50 y 20; **sin filas repetidas ni saltadas**; la página 4 viene vacía | Todo correcto |
+| Editar y borrar (5) | Mover a un día ocupado (409) o libre (200); borrar (204) y borrar otra vez (404) | Todo correcto |
+| Revisión con una marcación real (17) | Se marca desde la app móvil fuera de rango, aparece en la bandeja con nombres resueltos, la foto se descarga idéntica (68 bytes), aprobar deja `REALIZADA`, rechazar deja `NO_REALIZADA`, revisar dos veces (409), un plan con marcación no se edita ni se borra (409) | Todo correcto |
+| Concurrencia (2) | **10 peticiones simultáneas** por el mismo punto y día: exactamente un `201`, nueve `409` y **ningún `500`**; en la base quedó una sola fila | Correcto |
+
+**El fallo que encontró la prueba real:** al arrancar, Swagger (`/swagger`) respondía error 500. Los dos controladores de login (el de la app móvil y el del panel) declaraban cada uno una clase anidada llamada `LoginSolicitud`, y Swashbuckle no puede usar el mismo identificador de esquema para dos tipos distintos. Las 119 pruebas unitarias no lo veían porque no generan la documentación de Swagger. **Solución:** un único DTO compartido, `SolicitudLogin`, en `Application/Dtos`.
+
+> **Lección (la segunda de este tipo):** hay fallos de *configuración y ensamblado* (la cultura del servidor, los nombres de esquema de Swagger, la restricción de la base) que solo aparecen al ejecutar el sistema completo. Por eso el siguiente paso natural son **pruebas de integración en C#** (`WebApplicationFactory`), para que estas comprobaciones corran solas en cada cambio y no a mano.
+
+### Paso 9: el frontend en Angular (la «sala» del restaurante)
+
+Hasta aquí todo era la «cocina» (la API). Este paso construye lo que se ve: una aplicación **Angular 22** en `web/`. Es **una sola aplicación** con dos zonas que se reparten por rol:
+
+| Zona | Quién | Estado |
+|---|---|---|
+| `/panel` (computador) | Admin y analista: asignación de rutas, locales, revisión de marcaciones | **Hecha** |
+| `/app` (celular) | Mercaderista: plan del día, mapa, marcar con cámara y GPS | Siguiente (hoy muestra un marcador de posición) |
+
+> **Aclaración sobre «React contra .NET».** No compiten, son capas distintas. React Native y Angular son el **frontend** (lo que se ve y se toca). Java y .NET son el **backend** (donde viven los datos y las reglas). La pareja del sistema original era React Native + Java; la de este proyecto es Angular + .NET. **No se necesita React** para la cámara: el navegador del celular ya la trae (`<input type="file" capture>` o `getUserMedia`), igual que el GPS (`navigator.geolocation`). Eso sí: cámara y GPS solo funcionan por **HTTPS** (o `localhost`).
+
+**Estructura (`web/src/app`):**
+
+| Carpeta | Contiene |
+|---|---|
+| `core/` | Lo que usa toda la aplicación: `modelos.ts` (interfaces que reflejan los DTO de la API), `api.ts` (todas las llamadas HTTP), `sesion.ts` (quién está conectado y su token), `interceptor-auth.ts`, `guardias.ts`, `avisos.ts` |
+| `features/login` | La pantalla de entrada, única para todos los roles |
+| `features/panel/` | El marco con menú lateral y las pantallas `asignacion`, `locales`, `revision` |
+| `features/mercaderista/` | La app del celular (pendiente) |
+| `shared/` | Utilidades: `fechas.ts` |
+
+#### Conceptos de Angular, uno por uno
+
+> **Concepto: componente.** Una pieza de pantalla con su lógica (`.ts`), su plantilla HTML y sus estilos. `Asignacion` es la pantalla de asignación de rutas; `Login` es el formulario. Son **independientes** (*standalone*): cada uno declara lo que usa en su `imports`, sin módulos aparte.
+
+> **Concepto: señal (`signal`).** Una caja que guarda un valor y **avisa a Angular cuando cambia**. `this.cargando.set(true)` y la parte de la pantalla que usa `cargando()` se repinta sola, y solo esa parte. Angular 22 funciona sin `zone.js` (la antigua «detección de cambios por zonas»): las señales son el mecanismo. `computed(...)` es una señal derivada (por ejemplo, `estaAutenticado` se calcula a partir del token).
+
+> **Concepto: carga diferida (*lazy loading*).** En `app.routes.ts` cada pantalla se importa con `loadComponent: () => import(...)`. El navegador solo descarga la pantalla cuando se visita: un mercaderista nunca baja el código del panel. La compilación lo muestra: el paquete inicial pesa 75 KB comprimido y `asignacion`, `locales` y `revision` son archivos aparte.
+
+> **Concepto: interceptor.** Un «filtro» por el que pasa cada petición HTTP. El nuestro agrega `Authorization: Bearer <token>` a toda llamada a `/api` (ninguna pantalla tiene que acordarse) y, si el servidor responde `401`, cierra la sesión y manda al login. Es el equivalente de un filtro de servlet en Spring o de un *middleware* en ASP.NET.
+
+> **Concepto: guardia de ruta.** Decide si se puede **entrar** a una ruta. `soloRoles('ADMIN', 'ANALISTA')` protege `/panel`: sin sesión redirige al login; un mercaderista que escribe `/panel` en la barra vuelve a `/app`. **Ojo: es solo comodidad.** La seguridad real está en la API: aunque alguien se saltara la guardia, el servidor respondería `403` a cada petición del panel. Nunca se confía en el frontend para proteger datos.
+
+> **Concepto: leer el JWT en el navegador.** El token tiene tres partes y la del medio (los datos: usuario, rol, vencimiento) está en Base64URL, así que el navegador la **lee** para adaptar la pantalla. Leerla no da ningún permiso: modificarla rompería la firma y el servidor la rechazaría. Un token vencido se descarta al abrir la aplicación.
+
+> **Concepto: `proxy.conf.json`.** En desarrollo Angular corre en el puerto 4200 y la API en el 5080. El navegador llamaría a otro origen y exigiría CORS. El proxy hace que `ng serve` reenvíe todo lo que empieza por `/api` a la API: el navegador cree que habla con un solo servidor. (La API además trae CORS configurado para `localhost:4200`, por si se prefiere llamarla directo.)
+
+> **Concepto: plantilla con control de flujo.** `@if`, `@for` (con `track`, la clave que permite repintar solo las filas que cambian) y `@empty` reemplazan a los antiguos `*ngIf` y `*ngFor`.
+
+> **Concepto: `Promise` en lugar de `Observable`.** `HttpClient` devuelve *Observables* (flujos de RxJS). Para una petición con una sola respuesta es más legible convertirlos con `firstValueFrom` y usar `async/await`, que es lo que hace `api.ts`. Los Observables siguen siendo útiles para flujos continuos (por ejemplo, búsqueda mientras se escribe).
+
+**Qué hace cada pantalla del panel:**
+
+| Pantalla | Qué permite | Detalle que vale la pena entender |
+|---|---|---|
+| Asignación de rutas | Lista paginada por rango de fechas; crear un día; crear un **rango con vista previa**; editar; eliminar | La vista previa llama a la API con `confirmar: false`; cualquier cambio en el formulario **invalida** la vista previa (ya no corresponde a lo que se ve). Los botones Editar/Eliminar se desactivan si el plan ya tiene una marcación |
+| Locales | Lista y alta (acepta coma decimal en las coordenadas) | La API vuelve a validar todo: el frontend solo ayuda |
+| Revisión de marcaciones | Tarjetas con la foto, la distancia y la justificación; Aprobar / Rechazar | La foto necesita el token y un `<img src>` no envía cabeceras: se descarga como archivo (`blob`) y se muestra desde memoria (`URL.createObjectURL`); se libera al salir para no gastar memoria |
+
+**Fechas:** `shared/fechas.ts`. La API define «hoy» en hora de Ecuador (UTC-5) y las marcaciones llegan en UTC; el navegador puede estar en cualquier zona. Todo se calcula y se muestra con `America/Guayaquil`, y hay pruebas que lo comprueban (a las 02:00 UTC todavía es el día anterior en Ecuador).
+
+**Diseño:** el mismo «Cristal» del rediseño de la app móvil, definido una sola vez en `web/src/styles.css` con variables CSS. Datos en superficies sólidas de alto contraste; vidrio solo en lo que flota (menú lateral, ventanas modales, avisos).
+
+**Cómo se probó:** 14 pruebas unitarias con **Vitest** (lectura del token con acentos, un token mal formado, mensajes de error, las tres respuestas de la guardia, fechas) y un recorrido en un navegador real (Edge) contra la API y SQL Server con 16 comprobaciones: sin sesión se redirige al login, clave mala muestra el error, la vista previa de un rango de 10 días no crea nada y al confirmar crea 10, repetir el rango da 0 y 10 omitidos, crear un local, aprobar una marcación con foto real (la visita queda realizada y la tarjeta sale de la bandeja), y un mercaderista **no** puede abrir el panel. Sin errores en la consola del navegador.
+
+### Paso 10: la API se prepara para el modo sin conexión (reintentos y hora del teléfono)
+
+**La idea (*offline-first*):** el mercaderista marca aunque no haya señal. La app guarda la marcación en una base de datos del teléfono con el estado `PENDIENTE_ENVIO` y la envía cuando vuelve la conexión. Eso trae **dos problemas nuevos para el servidor**, y este paso los resuelve:
+
+| Problema | Qué pasaría sin solución | Solución |
+|---|---|---|
+| **Duplicados.** La marcación llega al servidor pero la respuesta se pierde; la app no sabe si llegó y la reenvía | La visita quedaría con dos entradas | La app genera un **identificador único** (`clienteId`, un GUID) para cada marcación. Si el servidor ya tiene ese identificador de ese mercaderista, **no guarda otra** y responde igual que la primera vez, con `duplicada: true`. Reintentar es seguro |
+| **La hora.** Una marcación tomada a las 10:00 sin señal llega a las 13:00 | Se registraría a las 13:00; o peor, se le creería ciegamente el reloj al teléfono, que cualquiera puede cambiar | El servidor guarda **las dos horas**: `CreadoEn` (cuándo llegó, la del servidor, no falsificable) y `CapturadoEn` (la que decía el teléfono). Si la del teléfono no es creíble, la marcación queda con `RelojSospechoso` y va a la bandeja del analista |
+
+**Qué cambió en el contrato de la API** (solo campos *opcionales* nuevos: la app que ya existe sigue funcionando igual):
+
+| Dónde | Campo nuevo | Para qué |
+|---|---|---|
+| `POST /api/mobile/marcaciones` (formulario) | `clienteId` (GUID), `capturadoEn` (ISO 8601, p. ej. `2026-12-03T15:20:00Z`) | Identificador del reintento y hora de captura. Si no se mandan, todo funciona como antes |
+| Respuesta de ese `POST` | `duplicada`, `relojSospechoso` | La app sabe si ya estaba recibida y si la hora quedó en revisión |
+| `GET /api/mobile/marcaciones` y la bandeja del panel | `capturadoEn`, `relojSospechoso` | El analista ve cuándo se tomó y cuándo llegó |
+
+**Cuándo la hora es «sospechosa»** (`RelojDelDispositivo.cs`, lógica pura con pruebas de los límites): más de **5 minutos en el futuro**, o de **más de 72 horas de antigüedad**. No se rechaza (se perdería un dato real): se marca para revisión. Una marcación dentro de los 200 m pero con la hora sospechosa deja la visita en `POR_REVISAR`, igual que una fuera de rango.
+
+#### Conceptos nuevos
+
+> **Concepto: idempotencia.** Una operación es *idempotente* si hacerla una vez o diez veces deja el mismo resultado. Marcar no lo es por naturaleza (cada petición crea una fila), así que se la **vuelve** idempotente con un identificador que viaja con la petición. Es lo que usan los pagos con tarjeta («no cobrar dos veces»). Regla práctica: en un sistema donde las peticiones se reintentan, toda operación que crea algo necesita un identificador.
+
+> **Concepto: índice único filtrado y por usuario.** `UX_Marcaciones_Mercaderista_ClienteId` es único sobre `(Mercaderista, ClienteId)`, **no** solo sobre `ClienteId`: así nadie puede «ocupar» el identificador de otra persona, y cada reintento se compara solo con las marcaciones del propio usuario. Es *filtrado* (`WHERE ClienteId IS NOT NULL`): las marcaciones antiguas, sin identificador, no entran y no chocan entre sí.
+
+> **Concepto: columna calculada persistida con índice.** La bandeja del analista pasó a ser «fuera de rango **o** con hora sospechosa y aún sin revisar». Un `OR` en el filtro impide usar bien un índice. Solución: `RequiereRevision AS (CASE WHEN Validada = 0 OR RelojSospechoso = 1 THEN 1 ELSE 0 END) PERSISTED`: una columna que SQL Server calcula y guarda sola, sobre la que sí se puede crear un índice (`IX_Marcaciones_PorRevisar`).
+
+> **Concepto: la carrera entre dos reintentos.** Dos reintentos casi simultáneos pasan **ambos** la comprobación «¿ya existe?» (ninguno ve aún al otro). Es la restricción UNIQUE de la base la que frena al segundo; el servidor atrapa ese conflicto y responde con la marcación ganadora en vez de un error. El mismo patrón de «defensa en profundidad» del paso 7.
+
+**Pruebas de este paso:** 35 de dominio y 103 de aplicación (138 en total). Cubren, entre otras: el reintento no guarda nada (ni foto, ni marcación, ni cambio de plan); la carrera responde con la ganadora; sin ganadora visible el conflicto sigue siendo error; la app actual, que no manda identificador ni hora, sigue funcionando; los límites exactos de 5 minutos y 72 horas. Y de punta a punta contra SQL Server (**69 escenarios**): el mismo identificador enviado 2 veces deja **una** fila; **8 envíos simultáneos** del mismo identificador dejan **una** fila, todos responden 200 y ninguno 500; una marcación de hace 2 horas es creíble y conserva su hora; una con la hora en el futuro, o de hace 5 días, queda en revisión; datos mal escritos dan 400.
+
+**Una limitación conocida:** cuando dos reintentos simultáneos compiten, la foto de la perdedora ya se había guardado en disco y queda sin dueño (huérfana). No afecta a los datos; se resolvería agregando un método para borrar fotos o una limpieza periódica.
+
+### Paso 11: la web se vuelve instalable (PWA) y avisa de las versiones nuevas
+
+**Qué es una PWA.** Una web que el navegador deja **instalar** como si fuera una app: ícono propio en el teléfono, se abre a pantalla completa sin barra de direcciones y puede arrancar sin conexión. No es un APK: no pasa por una tienda, no hay que activar «orígenes desconocidos» ni pasar enlaces nuevos.
+
+**Las tres piezas** (todas agregadas con `ng add @angular/pwa` y personalizadas):
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| **Manifiesto** | `public/manifest.webmanifest` | La «ficha» de la app: nombre, colores, íconos, `display: standalone` (sin barra del navegador). Con ella el navegador sabe que la web se puede instalar |
+| **Íconos** | `public/icons/` | Rubí con una «M»; uno *maskable* (letra dentro de la zona segura) porque Android recorta el ícono en círculo, cuadrado redondeado, etc. según el teléfono |
+| **Service worker** | `ngsw-config.json` + `provideServiceWorker` | Un programa que el navegador guarda en el teléfono y que decide qué archivos servir. Guarda **toda la aplicación** (incluidas las pantallas de carga diferida) para que abra sin red. **No** guarda las respuestas de la API: los datos de trabajo irán a la base local (IndexedDB), no al caché |
+
+> **Concepto: el service worker solo existe en producción.** En desarrollo (`ng serve`) está apagado a propósito: si guardara archivos en caché, los cambios del código no se verían. Para probar la PWA hay que compilar (`npx ng build`) y servir lo compilado: `node servir-pwa.mjs` (sirve `dist/web/browser` y reenvía `/api` a la API).
+
+**El aviso de versión nueva** (`core/actualizacion.ts` y la barra de `app.ts`): el service worker compara cada tanto el `ngsw.json` publicado con el que tiene. Si cambió, baja los archivos nuevos **en segundo plano** y avisa (`VERSION_READY`). La app muestra «Hay una versión nueva» con un botón **Actualizar**, que aplica la versión y recarga. Se busca al abrir la app, cada 30 minutos y cada vez que se vuelve a ella desde otra. No se aplica sola a mitad de una pantalla porque podría romper lo que la persona está haciendo. *Pendiente:* que la API diga una **versión mínima** para volver el aviso obligatorio (hoy es opcional), y que actualizar **nunca** pueda vaciar la cola de marcaciones (riesgo 5 de la lista de control).
+
+**Cómo se instala en un teléfono Android:**
+1. Abrir la dirección (HTTPS) en el navegador del teléfono.
+2. Menú ⋮ → **Instalar aplicación** (o «Agregar a la pantalla de inicio»). En Chrome, a veces aparece sola una barra «Instalar».
+3. Aparece el ícono «Mercaderismo» entre sus apps y abre a pantalla completa.
+
+**Cómo se actualiza:** se publica la web nueva; la próxima vez que la persona abre la app (con internet) sale el aviso y toca **Actualizar**. Un arreglo llega a todos sin APK ni enlace nuevo.
+
+**Para que esto funcione en producción hace falta una dirección HTTPS pública**, por dos razones: el navegador solo permite el service worker, la cámara y el GPS en HTTPS (o `localhost`), y Chrome construye el paquete instalable (*WebAPK*) en un servidor de Google que tiene que poder descargar el manifiesto y los íconos desde internet. En Azure sirve, por ejemplo, **Azure Static Web Apps** (la web) junto a un **App Service** (la API); ambos dan HTTPS automático.
+
+**Qué se comprobó:** con el navegador (Edge) contra la versión de producción: sin errores de instalabilidad, el service worker queda activo, el manifiesto tiene 9 íconos (uno *maskable*) y, **con la red apagada, la aplicación carga** y muestra el login completo. En el teléfono (Brave, por cable USB y `localhost`) el menú ofrece «Instalar y crear acceso directo» con el ícono y el nombre correctos y llega a pedir la confirmación de Android, **pero la instalación como app no llegó a registrarse en el sistema**: es lo esperable con `localhost`, porque el paquete se construye en un servidor externo que no puede ver el computador. Queda por **comprobar la instalación completa cuando haya una dirección HTTPS pública**.
+
+### Riesgos del modo sin conexión que HAY que abordar en la parte web (lista de control)
+
+> Se anotan aquí para no olvidarlos: son lo que separa una web que «a veces funciona sin internet» de una que se puede usar en la calle. **Ninguno está resuelto todavía.**
+
+| # | Riesgo | Por qué importa | Cómo abordarlo |
+|---|---|---|---|
+| 1 | **El navegador puede borrar los datos guardados** (IndexedDB) si el teléfono se queda sin espacio, el usuario «limpia datos» o la web lleva semanas sin usarse | Se perderían marcaciones que **aún no se enviaron** | Pedir almacenamiento persistente (`navigator.storage.persist()`); instalar la web como app (PWA); **mostrar siempre cuántas marcaciones están pendientes** y avisar si pasan muchas horas sin poder enviar; permitir exportarlas |
+| 2 | **Espacio:** cada foto pesa varios MB | Una cola de fotos llena el almacenamiento y dispara el riesgo 1 | Reducir y comprimir la foto antes de guardarla (el servidor admite hasta 10 MB; la app debería enviar mucho menos) |
+| 3 | **La sesión vence** (el token dura 12 h) y puede ocurrir sin conexión | La cola no se podría enviar hasta volver a entrar | Mantener la cola al pedir un nuevo login; **nunca borrarla** por un 401 |
+| 4 | **El analista cambia el plan mientras el mercaderista está sin conexión** (borra o mueve la asignación) | La API rechazará la marcación (404/409) | El estado `ERROR` con el motivo visible; el mercaderista no pierde la foto ni las coordenadas |
+| 5 | **Actualizar la app con marcaciones pendientes** | Un cambio de esquema de la base local podría borrar la cola | Versionar el esquema local (Dexie lo permite) y probar la migración; **una actualización jamás debe vaciar la cola** |
+| 6 | **Mapa y rutas sin internet** | Los mosaicos del mapa y el cálculo de ruta necesitan red | Guardar en caché las zonas del plan del día; avisar cuando no haya mapa |
+| 7 | **Envío en segundo plano** | Android puede detener la web; *Background Sync* no existe en todos los navegadores | No depender de él: reintentar al abrir la app, al recuperar la conexión (`online`) y con un botón «Enviar pendientes» |
+| 8 | **Hora del teléfono** | Un reloj mal puesto marca todo como sospechoso | Ya cubierto en la API (este paso); la app debería avisar si su reloj difiere mucho del servidor |
+| 9 | **Fiabilidad frente a una app nativa** | Una app nativa (Kotlin: base de datos local + trabajos en segundo plano garantizados) es más robusta sin señal | Si en el uso real se pierden datos, la app en Kotlin pasa a ser la siguiente fase |
+
+### Cómo ejecutarlo
+
+**La forma fácil:** doble clic en `iniciar.cmd` (en la carpeta del proyecto). Enciende la API y la web en dos ventanas y abre el navegador en `http://localhost:4200`; para apagar todo, se cierran esas dos ventanas. `iniciar.cmd` llama a `iniciar.ps1` saltándose el bloqueo de scripts de PowerShell solo para ese archivo. Requiere el servicio de SQL Server (SQLEXPRESS) encendido, que arranca solo con Windows. Lo que sigue es lo mismo, a mano:
+
+```
+cd mercaderismo-dotnet
+dotnet test                                   # 138 pruebas unitarias (35 dominio + 103 aplicación)
+$env:ASPNETCORE_ENVIRONMENT="Development"
+dotnet run --project src/Mercaderismo.Api --no-launch-profile --urls http://localhost:5080
+```
+
+**Frontend (Angular):** en otra terminal, `cd web`, `npm install` (la primera vez) y `npx ng serve` (usa `npm.cmd`/`npx.cmd` si PowerShell bloquea los scripts). Se abre en `http://localhost:4200` y reenvía `/api` a la API del puerto 5080. Pruebas del frontend: `npx ng test --watch=false`.
+
+Para probar la API a mano, abrir `http://localhost:5080/swagger`, hacer login y copiar el token con el botón *Authorize*:
+
+- **App móvil:** `POST /api/mobile/auth/login` con `merca_test` / `test1234`.
+- **Panel:** `POST /api/auth/login` con `analista` / `analista1234` (o `admin` / `admin1234`).
+
+Para repetir las pruebas de punta a punta (con la API corriendo): `node tests/e2e/e2e-admin.mjs` (69 escenarios). Crean datos de prueba en la base de desarrollo, con un año distinto en cada ejecución para poder repetirlas. Ojo: el login tiene un límite de 10 intentos por minuto por IP; si se ejecuta dos veces seguidas, la segunda puede recibir 429.
+
+### Pendiente
+
+- **Zona del mercaderista en Angular** (`/app`), **offline-first**: base local (IndexedDB) con cola de marcaciones `PENDIENTE_ENVIO`, plan de hoy, marcar con cámara y GPS, aviso de versión nueva (`SwUpdate`) y versión mínima, mapa con ruta, instalable como PWA. **Antes de darla por buena hay que cubrir la lista de control de riesgos del paso 10** (en especial: el navegador puede borrar datos). Es el siguiente paso.
+- Pruebas de **extremo a extremo del navegador** automatizadas (Playwright): hoy el recorrido de 16 comprobaciones es un script manual.
+- Pruebas de **integración en C#** (`WebApplicationFactory` con una base de prueba): hoy los 60 escenarios de punta a punta son un script manual de Node, y la cultura y el esquema de Swagger solo se vigilan a mano.
+- Respuesta `413` para fotos demasiado grandes (hoy responde 400 con otro formato de mensaje).
+- **GitHub Actions** (integración continua), Dockerfile y README. El proyecto aún **no es un repositorio Git**.
+- App de mercaderista en **Kotlin** (la vacante de Android): el cliente móvil de esta misma API.
