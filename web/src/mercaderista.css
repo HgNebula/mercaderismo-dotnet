@@ -357,12 +357,18 @@ body:has(.merca) .barra-version {
   inset: 0;
   background: #e9e6e6;
 }
-.leaflet-container {
+.maplibregl-map {
   font: inherit;
 }
-.leaflet-control-attribution {
+.maplibregl-ctrl-attrib {
   font-size: 9px;
   background: rgba(255, 255, 255, 0.55) !important;
+}
+/* Contenedor del pin (MapLibre lo posiciona con transform: el pin se anima por dentro) */
+.pin-marcador {
+  width: 34px;
+  height: 34px;
+  cursor: pointer;
 }
 .pin {
   display: grid;
@@ -555,6 +561,23 @@ body:has(.merca) .barra-version {
 .centrar.con-hoja {
   bottom: calc(env(safe-area-inset-bottom) + var(--nav-alto, 76px) + 300px);
 }
+/* Botón de vista 3D/plana, justo encima del de centrar */
+.vista3d {
+  position: fixed;
+  right: 14px;
+  bottom: calc(env(safe-area-inset-bottom) + var(--nav-alto, 76px) + 84px);
+  z-index: 39;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.vista3d.con-hoja {
+  bottom: calc(env(safe-area-inset-bottom) + var(--nav-alto, 76px) + 354px);
+}
+.vista3d.activo {
+  color: #fff;
+  background: var(--rubi, #d91b24);
+}
 
 /* ---------- Marcar ---------- */
 .marcar {
@@ -721,10 +744,7 @@ body:has(.merca) .barra-version {
   letter-spacing: -0.03em;
 }
 
-/* Mapa sobrio: los mosaicos de OpenStreetMap se desaturan y aclaran para que el color quede en paradas y ruta */
-.mapa-pantalla .leaflet-tile-pane {
-  filter: grayscale(0.75) contrast(0.92) brightness(1.06);
-}
+/* El estilo «Liberty» ya es sobrio; no se filtra el canvas porque también desaturaría la línea roja de la ruta. */
 
 .chip-estado {
   color: var(--texto);

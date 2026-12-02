@@ -1,23 +1,46 @@
 import { Component, ElementRef, OnDestroy, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import * as L from 'leaflet';
+import { GeoJSONSource, LngLatBounds, Map as MapaGL, Marker, setWorkerUrl } from 'maplibre-gl';
 import { Avisos } from '../../core/avisos';
 import { Jornada, Visita } from '../../core/local/jornada';
 import { MARGEN_METROS, Punto, distanciaMetros, textoDistancia, textoDuracion } from '../../shared/geo';
 import { etiquetaEstado } from '../../shared/fechas';
 import { Gps } from './gps';
 import { RutaCalculada, Rutas, metrosRestantes } from './rutas';
-import { formatoDistancia, hablado, horaDeLlegada, proyectarEnRuta, siguientePaso, textoPaso, trayectoSimulado } from '../../shared/ruta';
-
-/** A qué distancia de cada maniobra se avisa por voz (de la más lejana a la más cercana). */
-const AVISOS_VOZ_M = [350, 120, 30];
-const CLAVE_VOZ = 'merca.voz';
+import { formatoDistancia, hablado, horaDeLlegada, proyectarEnRuta, rumboEntre, siguientePaso, textoPaso, trayectoSimulado } from '../../shared/ruta';
 
 const COLORES: Record<string, string> = {
   PENDIENTE: '#d97706', EN_CURSO: '#504141', REALIZADA: '#16a34a', NO_REALIZADA: '#761f21', POR_REVISAR: '#ea580c',
 };
 /** Si la persona se aleja más de esto del camino calculado, se recalcula. */
 const DESVIO_RECALCULAR_M = 80;
+/** A qué distancia de cada maniobra se avisa por voz (de la más lejana a la más cercana). */
+const AVISOS_VOZ_M = [350, 120, 30];
+const CLAVE_VOZ = 'merca.voz';
+const CLAVE_3D = 'merca.vista3d';
+/**
+ * Estilo vectorial «Liberty» de OpenFreeMap: gratuito y sin clave. Trae los edificios con altura, que es lo que da la vista 3D.
+ * (Servicio comunitario sin garantías: en producción se usaría un proveedor de mosaicos propio o de pago.)
+ */
+const ESTILO = 'https://tiles.openfreemap.org/styles/liberty';
+const INCLINACION_3D = 60;
+const ROTACION_3D = -20;
+
+type Par = [number, number];
+type GeoLinea = { type: 'Feature'; properties: object; geometry: { type: 'LineString'; coordinates: Par[] } };
+const vacia = (): GeoLinea => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } });
+/** MapLibre usa [longitud, latitud]; el resto de la app, lat/lng. */
+const ll = (lat: number, lng: number): Par => [lng, lat];
+
+/** Polígono aproximado de un círculo (para dibujar la precisión del GPS). */
+function circulo(lat: number, lng: number, radioM: number) {
+  const coords: Par[] = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * 2 * Math.PI;
+    coords.push([lng + (radioM * Math.cos(a)) / (111320 * Math.cos((lat * Math.PI) / 180)), lat + (radioM * Math.sin(a)) / 110540]);
+  }
+  return { type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates: [coords] } };
+}
 
 interface Seguimiento {
   planId: number;
@@ -27,16 +50,17 @@ interface Seguimiento {
 
 /**
  * El mapa: la ruta del día (paradas numeradas unidas por una línea) y, al tocar una parada, el seguimiento hacia ella
- * «tipo Uber»: camino por calles, distancia y tiempo que faltan actualizándose con el GPS, la cámara que te sigue,
- * y al estar a ≤ 200 m el panel cambia a «Llegaste» con el botón de marcar. La distancia que se muestra es solo guía:
- * la que valida la marcación la calcula el servidor.
+ * «tipo Uber»: camino por calles con maniobras («gira a la derecha»), distancia y hora de llegada que se actualizan con el GPS,
+ * aviso por voz, la cámara que te sigue y, al estar a ≤ 200 m, el panel cambia a «Llegaste» con el botón de marcar.
+ * La vista puede ser plana o 3D (inclinada, con edificios y el mapa girando según hacia dónde avanzas).
+ * La distancia que se muestra es solo guía: la que valida la marcación la calcula el servidor.
  */
 @Component({
   selector: 'app-mapa',
   template: `
     <div class="mapa-pantalla"><div #lienzo class="lienzo"></div></div>
 
-    <!-- Seguimiento activo: distancia grande arriba -->
+    <!-- Seguimiento activo: la próxima maniobra arriba -->
     @if (destino(); as d) {
       <section class="liquido hud" aria-live="polite">
         @if (llegaste()) {
@@ -125,6 +149,10 @@ interface Seguimiento {
       </section>
     }
 
+    <button class="liquido boton-redondo vista3d" [class.con-hoja]="!!elegida()" [class.activo]="vista3d()" (click)="alternar3d()"
+      [attr.aria-pressed]="vista3d()" [attr.aria-label]="vista3d() ? 'Cambiar a vista plana' : 'Cambiar a vista 3D'">
+      {{ vista3d() ? '2D' : '3D' }}
+    </button>
     <button class="liquido boton-redondo centrar" [class.con-hoja]="!!elegida()" (click)="centrarEnMi()" aria-label="Centrar en mi ubicación">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="7" /></svg>
     </button>
@@ -151,6 +179,8 @@ export class Mapa implements OnDestroy {
   protected readonly maniobra = signal<{ icono: string; texto: string; distancia: string } | null>(null);
   protected readonly segundosRestantes = signal<number | null>(null);
   protected readonly voz = signal(localStorage.getItem(CLAVE_VOZ) !== 'no');
+  /** Vista inclinada con edificios en 3D (true) o mapa plano visto desde arriba (false). */
+  protected readonly vista3d = signal(localStorage.getItem(CLAVE_3D) === 'si');
   /** Chrome no deja hablar a una página hasta que la persona la toque: false = la voz todavía está «dormida». */
   protected readonly vozActiva = signal(navigator.userActivation?.hasBeenActive ?? false);
   private readonly despertarVoz = () => {
@@ -192,17 +222,20 @@ export class Mapa implements OnDestroy {
     return `Llegas en ${textoDuracion(ruta.segundos * Math.min(1, r / ruta.metros))}`;
   });
 
-  // ---- Leaflet (imperativo: el mapa vive fuera de la plantilla de Angular) ----
-  private mapa: L.Map | null = null;
-  private readonly pines = new Map<number, L.Marker>();
-  private capaDia: L.Polyline | null = null;
-  private capaGuia: L.LayerGroup | null = null;
-  private pinYo: L.Marker | null = null;
-  private circuloPrecision: L.Circle | null = null;
+  // ---- MapLibre (imperativo: el mapa vive fuera de la plantilla de Angular) ----
+  private mapa: MapaGL | null = null;
+  private estiloListo = false;
+  private readonly pines = new Map<number, { marcador: Marker; el: HTMLElement }>();
+  private trazoDia: Par[] = [];
+  private trazoGuia: Par[] = [];
+  private guiaPorCalles = true;
+  private pinYo: Marker | null = null;
   private seguir = true;
   private ultimoCalculo = 0;
   /** Último tramo de la ruta en el que se vio a la persona (para buscar cerca de ahí primero). */
   private indiceRuta = 0;
+  /** Hacia dónde apunta el camino (grados): en 3D el mapa gira para que «arriba» sea hacia donde vas. */
+  private rumbo = ROTACION_3D;
   private anunciados = new Set<string>();
   private temporizadorDemo: ReturnType<typeof setInterval> | null = null;
   private readonly demo = this.consulta.has('simular');
@@ -251,22 +284,56 @@ export class Mapa implements OnDestroy {
 
   // ---------------------------------------------------------------- creación
   private crearMapa(): void {
-    const mapa = L.map(this.lienzo().nativeElement, { zoomControl: false, attributionControl: true }).setView([-2.17, -79.92], 12);
-    // Mosaicos de OpenStreetMap (sin clave; CARTO ya exige una). El filtro CSS los desatura para que lo importante (paradas, ruta) tenga color. Se guardan en el
-    // caché del service worker (ngsw-config) para que las zonas ya vistas se vean sin conexión.
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap',
-    }).addTo(mapa);
+    // El trabajador que decodifica los mosaicos es un archivo aparte: angular.json lo copia a /maplibre/
+    setWorkerUrl(new URL('/maplibre/maplibre-gl-worker.mjs', document.baseURI).href);
+    const mapa = new MapaGL({
+      container: this.lienzo().nativeElement,
+      style: ESTILO,
+      center: ll(-2.17, -79.92),
+      zoom: 11,
+      maxPitch: 70,
+      attributionControl: { compact: true },
+    });
     // Si la persona mueve el mapa con el dedo, la cámara deja de seguirla hasta que toque «centrar»
     mapa.on('dragstart', () => (this.seguir = false));
     mapa.on('click', () => {
       if (!this.seguimiento()) this.elegir(null);
     });
+    mapa.on('load', () => {
+      // Capas propias encima del estilo: ruta del día (punteada), guía (borde blanco + línea rubí) y precisión del GPS.
+      mapa.addSource('dia', { type: 'geojson', data: vacia() });
+      mapa.addLayer({ id: 'dia', type: 'line', source: 'dia', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#141012', 'line-width': 3, 'line-opacity': 0.45, 'line-dasharray': [0.3, 3] } });
+      mapa.addSource('guia', { type: 'geojson', data: vacia() });
+      mapa.addLayer({ id: 'guia-borde', type: 'line', source: 'guia', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 11, 'line-opacity': 0.95 } });
+      mapa.addLayer({ id: 'guia', type: 'line', source: 'guia', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#d91b24', 'line-width': 6 } });
+      mapa.addSource('precision', { type: 'geojson', data: circulo(0, 0, 0) });
+      mapa.addLayer({ id: 'precision', type: 'fill', source: 'precision', paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.1 } });
+      this.estiloListo = true;
+      this.pintarLineas();
+      const p = this.gps.posicion();
+      if (p) this.alMoverme(p);
+    });
+    if (this.vista3d()) mapa.jumpTo({ pitch: INCLINACION_3D, bearing: ROTACION_3D });
     this.mapa = mapa;
     this.dibujarParadas(this.jornada.visitas(), this.seleccion());
-    const p = this.gps.posicion();
-    if (p) this.alMoverme(p);
+  }
+
+  private pintarLineas(): void {
+    const m = this.mapa;
+    if (!m || !this.estiloListo) return;
+    const linea = (coords: Par[]): GeoLinea => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
+    (m.getSource('dia') as GeoJSONSource).setData(linea(this.trazoDia));
+    (m.getSource('guia') as GeoJSONSource).setData(linea(this.trazoGuia));
+    // Si no hubo servicio de rutas la línea es recta y se dibuja punteada
+    m.setPaintProperty('guia', 'line-dasharray', this.guiaPorCalles ? [1, 0] : [0.2, 2.2]);
+  }
+
+  /** Encuadra la cámara en un conjunto de puntos (lat, lng). */
+  private encuadrar(puntos: Par[], padding: number | { top: number; bottom: number; left: number; right: number }, maxZoom: number): void {
+    if (!this.mapa || !puntos.length) return;
+    const b = new LngLatBounds(puntos[0], puntos[0]);
+    for (const p of puntos) b.extend(p);
+    this.mapa.fitBounds(b, { padding, maxZoom, duration: 700 });
   }
 
   private aplicarParametros(): void {
@@ -284,44 +351,57 @@ export class Mapa implements OnDestroy {
     const vivos = new Set(visitas.map((v) => v.plan.planId));
     for (const [id, pin] of this.pines) {
       if (!vivos.has(id)) {
-        pin.remove();
+        pin.marcador.remove();
         this.pines.delete(id);
       }
     }
     visitas.forEach((v, i) => {
       const html = `<div class="pin ${elegida === v.plan.planId ? 'elegido' : ''}" style="--c:${COLORES[v.estado] ?? '#504141'}"><span>${v.estado === 'REALIZADA' ? '✓' : i + 1}</span></div>`;
-      const icono = L.divIcon({ html, className: '', iconSize: [34, 34], iconAnchor: [17, 34] });
       const existente = this.pines.get(v.plan.planId);
       if (existente) {
-        existente.setIcon(icono);
+        existente.el.innerHTML = html;
       } else {
-        const pin = L.marker([v.plan.latitud, v.plan.longitud], { icon: icono, title: v.plan.nombre }).addTo(mapa);
-        pin.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
+        const el = document.createElement('div');
+        el.className = 'pin-marcador';
+        el.title = v.plan.nombre;
+        el.innerHTML = html;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation(); // que no llegue al mapa (donde un clic vacío deselecciona)
           const actual = this.jornada.visita(v.plan.planId);
           if (actual && !this.seguimiento()) this.elegir(actual);
         });
-        this.pines.set(v.plan.planId, pin);
+        const marcador = new Marker({ element: el, anchor: 'bottom' }).setLngLat(ll(v.plan.latitud, v.plan.longitud)).addTo(mapa);
+        this.pines.set(v.plan.planId, { marcador, el });
       }
     });
 
     // La «ruta del día»: línea punteada que une las paradas en orden
-    const trazo = visitas.map((v) => [v.plan.latitud, v.plan.longitud] as L.LatLngTuple);
-    if (this.capaDia) {
-      this.capaDia.setLatLngs(trazo);
-    } else if (trazo.length > 1) {
-      this.capaDia = L.polyline(trazo, { color: '#141012', weight: 3, opacity: 0.45, dashArray: '2 9', lineCap: 'round' }).addTo(mapa);
-    }
-    if (!this.ajustadoInicial && trazo.length) {
+    this.trazoDia = visitas.length > 1 ? visitas.map((v) => ll(v.plan.latitud, v.plan.longitud)) : [];
+    this.pintarLineas();
+    if (!this.ajustadoInicial && visitas.length) {
       this.ajustadoInicial = true;
-      mapa.fitBounds(L.latLngBounds(trazo), { padding: [60, 60], maxZoom: 16 });
+      this.encuadrar(visitas.map((v) => ll(v.plan.latitud, v.plan.longitud)), 60, 16);
     }
   }
 
   protected elegir(v: Visita | null): void {
     this.seleccion.set(v?.plan.planId ?? null);
     if (v && this.mapa && !this.seguimiento()) {
-      this.mapa.flyTo([v.plan.latitud, v.plan.longitud], Math.max(this.mapa.getZoom(), 15), { duration: 0.6 });
+      this.mapa.flyTo({ center: ll(v.plan.latitud, v.plan.longitud), zoom: Math.max(this.mapa.getZoom(), 15), duration: 600 });
+    }
+  }
+
+  // ---------------------------------------------------------------- vista 3D
+  protected alternar3d(): void {
+    const activa = !this.vista3d();
+    this.vista3d.set(activa);
+    localStorage.setItem(CLAVE_3D, activa ? 'si' : 'no');
+    const m = this.mapa;
+    if (!m) return;
+    if (activa) {
+      m.easeTo({ pitch: INCLINACION_3D, bearing: this.seguimiento() ? this.rumbo : ROTACION_3D, zoom: Math.max(m.getZoom(), 16), duration: 800 });
+    } else {
+      m.easeTo({ pitch: 0, bearing: 0, duration: 600 });
     }
   }
 
@@ -359,10 +439,13 @@ export class Mapa implements OnDestroy {
     this.seguimiento.set(null);
     this.llegaste.set(false);
     this.restante.set(null);
-    this.capaGuia?.remove();
-    this.capaGuia = null;
-    const trazo = this.jornada.visitas().map((v) => [v.plan.latitud, v.plan.longitud] as L.LatLngTuple);
-    if (trazo.length && this.mapa) this.mapa.fitBounds(L.latLngBounds(trazo), { padding: [60, 60], maxZoom: 16 });
+    this.trazoGuia = [];
+    this.pintarLineas();
+    const paradas = this.jornada.visitas().map((v) => ll(v.plan.latitud, v.plan.longitud));
+    if (paradas.length && this.mapa) {
+      this.encuadrar(paradas, 60, 16);
+      if (this.vista3d()) this.mapa.easeTo({ bearing: ROTACION_3D, duration: 700 });
+    }
   }
 
   private async calcularRuta(yo: Punto): Promise<void> {
@@ -380,38 +463,31 @@ export class Mapa implements OnDestroy {
     this.indiceRuta = 0;
     this.dibujarGuia(ruta);
     if (this.demo && ruta.guia && !this.temporizadorDemo) this.empezarDemo(ruta.guia.coords);
-    if (this.seguir && this.mapa) {
-      this.mapa.fitBounds(L.latLngBounds(ruta.puntos.map((p) => [p.lat, p.lng] as L.LatLngTuple)), { padding: [90, 70], maxZoom: 17 });
+    // En 3D la cámara ya sigue a la persona (alMoverme); en plano se encuadra toda la ruta
+    if (this.seguir && this.mapa && !this.vista3d()) {
+      this.encuadrar(ruta.puntos.map((p) => ll(p.lat, p.lng)), { top: 220, bottom: 330, left: 50, right: 50 }, 17);
     }
   }
 
   private dibujarGuia(ruta: RutaCalculada): void {
-    if (!this.mapa) return;
-    this.capaGuia?.remove();
-    const puntos = ruta.puntos.map((p) => [p.lat, p.lng] as L.LatLngTuple);
-    // Dos líneas superpuestas: una blanca ancha (el «borde») y otra rubí encima. Si no hay servicio de rutas, punteada.
-    this.capaGuia = L.layerGroup([
-      L.polyline(puntos, { color: '#fff', weight: 11, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }),
-      L.polyline(puntos, { color: '#d91b24', weight: 6, lineCap: 'round', lineJoin: 'round', dashArray: ruta.porCalles ? undefined : '1 10' }),
-    ]).addTo(this.mapa);
+    this.trazoGuia = ruta.puntos.map((p) => ll(p.lat, p.lng));
+    this.guiaPorCalles = ruta.porCalles;
+    this.pintarLineas();
   }
 
   /** Llega una lectura nueva del GPS. */
   private alMoverme(p: { lat: number; lng: number; precision: number }): void {
     const mapa = this.mapa;
     if (mapa) {
-      const centro: L.LatLngTuple = [p.lat, p.lng];
+      const centro = ll(p.lat, p.lng);
       if (this.pinYo) {
-        this.pinYo.setLatLng(centro);
-        this.circuloPrecision?.setLatLng(centro).setRadius(p.precision);
+        this.pinYo.setLngLat(centro);
       } else {
-        this.pinYo = L.marker(centro, {
-          icon: L.divIcon({ html: '<div class="yo"></div>', className: '', iconSize: [18, 18] }),
-          interactive: false,
-          zIndexOffset: 1000,
-        }).addTo(mapa);
-        this.circuloPrecision = L.circle(centro, { radius: p.precision, color: '#2563eb', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(mapa);
+        const el = document.createElement('div');
+        el.className = 'yo';
+        this.pinYo = new Marker({ element: el, anchor: 'center' }).setLngLat(centro).addTo(mapa);
       }
+      if (this.estiloListo) (mapa.getSource('precision') as GeoJSONSource).setData(circulo(p.lat, p.lng, p.precision));
     }
 
     const s = this.seguimiento();
@@ -436,6 +512,7 @@ export class Mapa implements OnDestroy {
         // Con maniobras: se proyecta sobre el tramo exacto (más preciso que el vértice más cercano) y se sabe qué viene.
         const pr = proyectarEnRuta(guia.coords, guia.acum, [p.lat, p.lng], this.indiceRuta);
         this.indiceRuta = pr.indice;
+        this.rumbo = rumboEntre(guia.coords[pr.indice], guia.coords[Math.min(pr.indice + 4, guia.coords.length - 1)]);
         const avance = pr.avance * guia.escala;
         restante = Math.max(0, guia.distancia - avance);
         desvio = pr.desviacion;
@@ -459,7 +536,17 @@ export class Mapa implements OnDestroy {
       if (!s.calculando) void this.calcularRuta(p);
     }
 
-    if (this.seguir && mapa && !this.llegaste()) mapa.panTo([p.lat, p.lng], { animate: true, duration: 0.8 });
+    if (this.seguir && mapa && !this.llegaste()) {
+      if (this.vista3d()) {
+        // Cámara de navegación: inclinada y girada hacia donde avanzas. La persona queda en el centro: más abajo la taparía el panel.
+        mapa.easeTo({
+          center: ll(p.lat, p.lng), bearing: this.rumbo, pitch: INCLINACION_3D, zoom: Math.max(mapa.getZoom(), 16.5),
+          duration: 800, essential: true,
+        });
+      } else {
+        mapa.easeTo({ center: ll(p.lat, p.lng), duration: 800 });
+      }
+    }
   }
 
   protected reintentarUbicacion(): void {
@@ -531,7 +618,7 @@ export class Mapa implements OnDestroy {
       return;
     }
     this.seguir = true;
-    this.mapa.flyTo([p.lat, p.lng], Math.max(this.mapa.getZoom(), 16), { duration: 0.6 });
+    this.mapa.flyTo({ center: ll(p.lat, p.lng), zoom: Math.max(this.mapa.getZoom(), 16), duration: 600 });
   }
 
   protected distanciaDirecta(v: Visita): number | null {
