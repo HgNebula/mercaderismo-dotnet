@@ -7,6 +7,11 @@ import { MARGEN_METROS, Punto, distanciaMetros, textoDistancia, textoDuracion } 
 import { etiquetaEstado } from '../../shared/fechas';
 import { Gps } from './gps';
 import { RutaCalculada, Rutas, metrosRestantes } from './rutas';
+import { formatoDistancia, hablado, horaDeLlegada, proyectarEnRuta, siguientePaso, textoPaso, trayectoSimulado } from '../../shared/ruta';
+
+/** A qué distancia de cada maniobra se avisa por voz (de la más lejana a la más cercana). */
+const AVISOS_VOZ_M = [350, 120, 30];
+const CLAVE_VOZ = 'merca.voz';
 
 const COLORES: Record<string, string> = {
   PENDIENTE: '#d97706', EN_CURSO: '#504141', REALIZADA: '#16a34a', NO_REALIZADA: '#761f21', POR_REVISAR: '#ea580c',
@@ -36,19 +41,56 @@ interface Seguimiento {
       <section class="liquido hud" aria-live="polite">
         @if (llegaste()) {
           <span class="distancia" style="color: var(--ok)">¡Llegaste!</span>
+        } @else if (maniobra(); as m) {
+          <span class="distancia"><span class="icono-giro" aria-hidden="true">{{ m.icono }}</span>{{ m.distancia }}</span>
         } @else {
           <span class="distancia">{{ restanteTexto() }}</span>
         }
         <p class="detalle">
           @if (llegaste()) { {{ d.plan.nombre }} }
+          @else if (maniobra(); as m) { <strong class="instruccion">{{ m.texto }}</strong> }
           @else if (seguimiento()?.calculando && !seguimiento()?.ruta) { Calculando ruta… }
+          @else if (!gps.posicion() && gps.estado() === 'denegado') { <strong class="instruccion">Sin permiso de ubicación.</strong> Actívalo en los ajustes del navegador o de la app y vuelve a intentar. }
+          @else if (!gps.posicion() && gps.estado() === 'error') { <strong class="instruccion">No se pudo obtener tu ubicación.</strong> Revisa que el GPS esté encendido. }
           @else if (!gps.posicion()) { Buscando tu ubicación… }
           @else { {{ duracionTexto() }} · {{ d.plan.nombre }} }
         </p>
-        <button class="liquido boton-redondo cerrar" (click)="terminar()" aria-label="Cancelar ruta">
-          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
-        </button>
+        @if (voz() && !vozActiva()) {
+          <p class="detalle resumen">🔈 Toca la pantalla para activar la voz</p>
+        }
+        @if (maniobra() && !llegaste()) {
+          <p class="detalle resumen">{{ restanteTexto() }} · {{ duracionTexto() }}@if (horaLlegada(); as h) { · llegas {{ h }} }</p>
+        }
+        <div class="acciones-hud">
+          <button class="liquido boton-redondo" (click)="cambiarVoz()" [attr.aria-pressed]="voz()" [attr.aria-label]="voz() ? 'Silenciar la voz' : 'Activar la voz'">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 9v6h4l5 4V5L8 9H4z" />
+              @if (voz()) { <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /> } @else { <path d="M17 9l5 6M22 9l-5 6" /> }
+            </svg>
+          </button>
+          <button class="liquido boton-redondo cerrar" (click)="terminar()" aria-label="Cancelar ruta">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
       </section>
+    }
+
+    <!-- Sin permiso de ubicación / sin GPS: ventana que explica qué hacer -->
+    @if (problemaUbicacion(); as problema) {
+      <div class="velo-aviso" role="alertdialog" aria-labelledby="titulo-ubic">
+        <section class="liquido aviso-permiso">
+          <h2 id="titulo-ubic">{{ problema === 'denegado' ? 'Falta el permiso de ubicación' : 'No se pudo obtener tu ubicación' }}</h2>
+          @if (problema === 'denegado') {
+            <p>Para guiarte hasta la parada la app necesita saber dónde estás. {{ pasosPermiso }}</p>
+          } @else {
+            <p>Revisa que el GPS del teléfono esté encendido y que tengas señal. Si estás dentro de un edificio, acércate a una ventana.</p>
+          }
+          <div class="botones">
+            <button class="btn btn-primario" (click)="reintentarUbicacion()">Ya lo activé, reintentar</button>
+            <button class="btn" (click)="ocultarAviso()">Ahora no</button>
+          </div>
+        </section>
+      </div>
     }
 
     <!-- Panel inferior -->
@@ -71,6 +113,7 @@ interface Seguimiento {
           @if (!seguimiento()) {
             <button class="btn" (click)="elegir(null)">Cerrar</button>
           }
+          <button class="btn" (click)="abrirEnGoogleMaps(v)">Google Maps</button>
         </div>
         @if (seguimiento() && seguimiento()!.ruta && !seguimiento()!.ruta!.porCalles) {
           <p style="font-size:12px">Sin servicio de rutas: la línea es recta. La distancia sigue siendo válida.</p>
@@ -104,6 +147,31 @@ export class Mapa implements OnDestroy {
   protected readonly seguimiento = signal<Seguimiento | null>(null);
   protected readonly restante = signal<number | null>(null);
   protected readonly llegaste = signal(false);
+  /** La próxima maniobra («Gira a la derecha por…») y a cuántos metros. null si no hay guía por calles. */
+  protected readonly maniobra = signal<{ icono: string; texto: string; distancia: string } | null>(null);
+  protected readonly segundosRestantes = signal<number | null>(null);
+  protected readonly voz = signal(localStorage.getItem(CLAVE_VOZ) !== 'no');
+  /** Chrome no deja hablar a una página hasta que la persona la toque: false = la voz todavía está «dormida». */
+  protected readonly vozActiva = signal(navigator.userActivation?.hasBeenActive ?? false);
+  private readonly despertarVoz = () => {
+    this.vozActiva.set(true);
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  };
+  private readonly avisoOculto = signal(false);
+  /** Por qué no hay ubicación, solo mientras hay una ruta en curso y el aviso no se haya descartado. */
+  protected readonly problemaUbicacion = computed<'denegado' | 'error' | null>(() => {
+    const e = this.gps.estado();
+    if (!this.seguimiento() || this.gps.posicion() || this.avisoOculto()) return null;
+    return e === 'denegado' || e === 'error' ? e : null;
+  });
+  /** Una web no puede abrir los ajustes del sistema: se explica el camino, según el teléfono. */
+  protected readonly pasosPermiso = /iPhone|iPad/.test(navigator.userAgent)
+    ? 'Ve a Ajustes → Privacidad → Localización → Safari (o esta app) y elige «Al usar la app».'
+    : 'Toca el candado junto a la dirección del navegador → Permisos → Ubicación → Permitir. Si no aparece, ve a Ajustes → Aplicaciones → tu navegador → Permisos → Ubicación.';
+  protected readonly horaLlegada = computed(() => {
+    const s = this.segundosRestantes();
+    return s === null ? '' : horaDeLlegada(s);
+  });
 
   protected readonly elegida = computed(() => {
     const id = this.seleccion();
@@ -133,12 +201,18 @@ export class Mapa implements OnDestroy {
   private circuloPrecision: L.Circle | null = null;
   private seguir = true;
   private ultimoCalculo = 0;
+  /** Último tramo de la ruta en el que se vio a la persona (para buscar cerca de ahí primero). */
+  private indiceRuta = 0;
+  private anunciados = new Set<string>();
+  private temporizadorDemo: ReturnType<typeof setInterval> | null = null;
+  private readonly demo = this.consulta.has('simular');
   private liberarGps: (() => void) | null = null;
   private parametrosPendientes = true;
   private ajustadoInicial = false;
 
   constructor() {
     this.liberarGps = this.gps.usar();
+    if (!this.vozActiva()) document.addEventListener('pointerdown', this.despertarVoz, { once: true });
 
     afterNextRender(() => this.crearMapa());
 
@@ -166,6 +240,10 @@ export class Mapa implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener('pointerdown', this.despertarVoz);
+    this.pararDemo();
+    this.gps.dejarDeSimular();
+    speechSynthesis?.cancel();
     this.liberarGps?.();
     this.mapa?.remove();
     this.mapa = null;
@@ -253,14 +331,31 @@ export class Mapa implements OnDestroy {
     this.llegaste.set(false);
     this.restante.set(null);
     this.seguir = true;
+    this.maniobra.set(null);
+    this.segundosRestantes.set(null);
+    this.anunciados.clear();
+    this.avisoOculto.set(false);
+    this.indiceRuta = 0;
     this.seguimiento.set({ planId: v.plan.planId, ruta: null, calculando: false });
-    this.gps.reintentar();
+    if (this.demo) {
+      // Demo: la persona «está» a ~1,5 km al suroeste de la parada y el recorrido se simula siguiendo la ruta calculada.
+      this.gps.inyectar(v.plan.latitud - 0.0095, v.plan.longitud - 0.0095);
+    } else {
+      this.gps.reintentar();
+    }
     const yo = this.gps.posicion();
     if (yo) void this.calcularRuta(yo);
     else this.avisos.ok('Buscando tu ubicación…');
   }
 
   protected terminar(): void {
+    // Cancelar a mitad de camino es un toque fácil de hacer sin querer: se confirma (salvo que ya llegó).
+    if (!this.llegaste() && this.restante() !== null && !confirm('¿Cancelar la ruta?')) return;
+    this.pararDemo();
+    this.gps.dejarDeSimular();
+    speechSynthesis?.cancel();
+    this.maniobra.set(null);
+    this.segundosRestantes.set(null);
     this.seguimiento.set(null);
     this.llegaste.set(false);
     this.restante.set(null);
@@ -281,7 +376,10 @@ export class Mapa implements OnDestroy {
     if (!ahora || ahora.planId !== s.planId) return; // se canceló o se cambió de destino mientras se calculaba
     this.seguimiento.set({ ...ahora, ruta, calculando: false });
     this.restante.set(ruta.metros);
+    this.segundosRestantes.set(ruta.segundos);
+    this.indiceRuta = 0;
     this.dibujarGuia(ruta);
+    if (this.demo && ruta.guia && !this.temporizadorDemo) this.empezarDemo(ruta.guia.coords);
     if (this.seguir && this.mapa) {
       this.mapa.fitBounds(L.latLngBounds(ruta.puntos.map((p) => [p.lat, p.lng] as L.LatLngTuple)), { padding: [90, 70], maxZoom: 17 });
     }
@@ -331,18 +429,98 @@ export class Mapa implements OnDestroy {
     }
 
     if (s.ruta) {
-      const { restante, desvio } = metrosRestantes(s.ruta.puntos, p);
+      const guia = s.ruta.guia;
+      let restante: number;
+      let desvio: number;
+      if (guia) {
+        // Con maniobras: se proyecta sobre el tramo exacto (más preciso que el vértice más cercano) y se sabe qué viene.
+        const pr = proyectarEnRuta(guia.coords, guia.acum, [p.lat, p.lng], this.indiceRuta);
+        this.indiceRuta = pr.indice;
+        const avance = pr.avance * guia.escala;
+        restante = Math.max(0, guia.distancia - avance);
+        desvio = pr.desviacion;
+        this.segundosRestantes.set(guia.duracion * (restante / (guia.distancia || 1)));
+        const { paso, metros } = siguientePaso(guia, avance);
+        const t = textoPaso(paso);
+        this.maniobra.set({ icono: t.icono, texto: t.texto, distancia: formatoDistancia(metros) });
+        if (!this.llegaste()) this.anunciar(paso.inicio, t.texto, metros);
+      } else {
+        ({ restante, desvio } = metrosRestantes(s.ruta.puntos, p));
+        this.maniobra.set(null);
+        this.segundosRestantes.set(s.ruta.segundos * Math.min(1, restante / (s.ruta.metros || 1)));
+      }
       this.restante.set(Math.max(restante, directa)); // por calles nunca es menos que la línea recta
       const ahora = Date.now();
       const seSalio = desvio > DESVIO_RECALCULAR_M && ahora - this.ultimoCalculo > 15_000;
       const reintentarCalles = !s.ruta.porCalles && ahora - this.ultimoCalculo > 30_000; // volvió la red: se intenta de nuevo
-      if ((seSalio || reintentarCalles) && !this.llegaste()) void this.calcularRuta(p);
+      if ((seSalio || reintentarCalles) && !this.llegaste() && !this.demo) void this.calcularRuta(p);
     } else {
       this.restante.set(directa);
       if (!s.calculando) void this.calcularRuta(p);
     }
 
     if (this.seguir && mapa && !this.llegaste()) mapa.panTo([p.lat, p.lng], { animate: true, duration: 0.8 });
+  }
+
+  protected reintentarUbicacion(): void {
+    this.avisoOculto.set(false);
+    this.gps.reintentar(); // si el permiso ya se activó, responde; si no, el aviso vuelve a salir
+  }
+
+  protected ocultarAviso(): void {
+    this.avisoOculto.set(true);
+  }
+
+  // ---------------------------------------------------------------- voz
+  protected cambiarVoz(): void {
+    const nueva = !this.voz();
+    this.voz.set(nueva);
+    localStorage.setItem(CLAVE_VOZ, nueva ? 'si' : 'no');
+    if (!nueva) speechSynthesis?.cancel();
+    else this.hablar('Voz activada');
+  }
+
+  private hablar(texto: string): void {
+    if (!this.voz() || typeof speechSynthesis === 'undefined') return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = 'es-EC';
+    speechSynthesis.speak(u);
+  }
+
+  /**
+   * Avisa cada maniobra a 350, 120 y 30 m, una sola vez por aviso. Si la primera lectura llega ya a 100 m, se dice
+   * solo el aviso que toca (el de 120) y los más lejanos se dan por hechos: no se repite uno detrás de otro.
+   */
+  private anunciar(inicioPaso: number, texto: string, metros: number): void {
+    const umbral = [...AVISOS_VOZ_M].reverse().find((u) => metros <= u); // el menor umbral que ya se cruzó
+    if (umbral === undefined) return;
+    const clave = `${Math.round(inicioPaso)}:${umbral}`;
+    if (this.anunciados.has(clave)) return;
+    for (const u of AVISOS_VOZ_M) if (u >= umbral) this.anunciados.add(`${Math.round(inicioPaso)}:${u}`);
+    this.hablar(umbral <= 30 ? texto : `En ${hablado(formatoDistancia(metros))}, ${texto.charAt(0).toLowerCase()}${texto.slice(1)}`);
+  }
+
+  protected abrirEnGoogleMaps(v: Visita): void {
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${v.plan.latitud},${v.plan.longitud}&travelmode=driving`;
+    window.open(url, '_blank', 'noopener');
+  }
+
+  // ---------------------------------------------------------------- demo (?simular)
+  /** Recorre la ruta calculada, un punto cada 0,7 s (~25 m por punto), como si el GPS lo estuviera dando. */
+  private empezarDemo(coords: [number, number][]): void {
+    const trayecto = trayectoSimulado(coords, 25);
+    let i = 0;
+    this.temporizadorDemo = setInterval(() => {
+      if (i >= trayecto.length) return this.pararDemo();
+      const [lat, lng] = trayecto[i++];
+      this.gps.inyectar(lat, lng);
+    }, 700);
+  }
+
+  private pararDemo(): void {
+    if (this.temporizadorDemo) clearInterval(this.temporizadorDemo);
+    this.temporizadorDemo = null;
   }
 
   protected centrarEnMi(): void {

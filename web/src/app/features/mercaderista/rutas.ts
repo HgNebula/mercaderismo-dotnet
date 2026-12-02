@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Punto, distanciaMetros } from '../../shared/geo';
+import { OsrmRuta, RutaOsrm, parsearRutaOsrm } from '../../shared/ruta';
 
 export interface RutaCalculada {
   /** Vértices del camino, de la posición actual al destino. */
@@ -8,6 +9,8 @@ export interface RutaCalculada {
   segundos: number;
   /** false = no hubo servicio de rutas (sin red): es solo una línea recta entre los dos puntos. */
   porCalles: boolean;
+  /** Maniobras y geometría para la guía paso a paso. Solo existe cuando hubo servicio de rutas. */
+  guia?: RutaOsrm;
 }
 
 /**
@@ -47,17 +50,16 @@ export class Rutas {
     try {
       const url =
         `https://router.project-osrm.org/route/v1/driving/${desde.lng},${desde.lat};${hasta.lng},${hasta.lat}` +
-        '?overview=full&geometries=geojson';
+        '?overview=full&geometries=geojson&steps=true';
       const r = await fetch(url, { signal: AbortSignal.timeout(7000) });
       if (!r.ok) return recta();
-      const datos = (await r.json()) as {
-        routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[];
-      };
+      const datos = (await r.json()) as { routes?: OsrmRuta[] };
       const ruta = datos.routes?.[0];
       if (!ruta?.geometry.coordinates.length) return recta();
-      // GeoJSON viene como [longitud, latitud]
-      const puntos = ruta.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
-      return { puntos, metros: ruta.distance, segundos: ruta.duration, porCalles: true };
+      // GeoJSON viene como [longitud, latitud]; parsearRutaOsrm lo invierte y arma las maniobras («gira a la izquierda…»)
+      const guia = parsearRutaOsrm(ruta);
+      const puntos = guia.coords.map(([lat, lng]) => ({ lat, lng }));
+      return { puntos, metros: ruta.distance, segundos: ruta.duration, porCalles: true, guia };
     } catch {
       return recta();
     }

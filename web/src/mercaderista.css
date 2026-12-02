@@ -478,9 +478,53 @@ body:has(.merca) .barra-version {
   color: var(--suave);
   font-weight: 600;
 }
-.hud .cerrar {
-  grid-row: 1 / span 2;
+.velo-aviso {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 16, 18, 0.35);
+}
+.aviso-permiso {
+  width: min(400px, 100%);
+  padding: 22px;
+  border-radius: 28px;
+}
+.aviso-permiso h2 {
+  margin: 0 0 8px;
+  font-size: 1.35rem;
+  letter-spacing: -0.04em;
+}
+.aviso-permiso p {
+  margin: 0 0 16px;
+  color: var(--suave);
+}
+.aviso-permiso .botones {
+  display: grid;
+  gap: 10px;
+}
+.hud .acciones-hud {
+  grid-row: 1 / span 3;
   grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hud .icono-giro {
+  display: inline-block;
+  width: 1.1em;
+  margin-right: 8px;
+  color: var(--rubi, #d91b24);
+  font-weight: 700;
+}
+.hud .instruccion {
+  color: var(--texto);
+  font-weight: 700;
+}
+.hud .resumen {
+  font-size: 0.85rem;
 }
 .boton-redondo {
   display: grid;

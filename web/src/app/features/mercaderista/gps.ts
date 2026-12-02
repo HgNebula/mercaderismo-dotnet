@@ -21,6 +21,9 @@ export class Gps {
   readonly posicion = signal<Posicion | null>(null);
   readonly estado = signal<EstadoGps>('inactivo');
 
+  /** Modo demo: mientras sea true se ignora el GPS real y la posición la pone `inyectar` (recorrido simulado). */
+  readonly simulando = signal(false);
+
   private usuarios = 0;
   private id: number | null = null;
 
@@ -37,6 +40,18 @@ export class Gps {
     };
   }
 
+  /** Solo para el modo demo: fija la posición a mano. */
+  inyectar(lat: number, lng: number): void {
+    this.simulando.set(true);
+    this.posicion.set({ lat, lng, precision: 8, t: Date.now() });
+    this.estado.set('ok');
+  }
+
+  /** Vuelve al GPS real. */
+  dejarDeSimular(): void {
+    this.simulando.set(false);
+  }
+
   /** Vuelve a pedir permiso/posición (por ejemplo, después de que la persona activó el GPS). */
   reintentar(): void {
     if (this.usuarios > 0) {
@@ -50,6 +65,7 @@ export class Gps {
     if (this.estado() !== 'ok') this.estado.set('buscando');
     this.id = navigator.geolocation.watchPosition(
       (p) => {
+        if (this.simulando()) return;
         this.posicion.set({ lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy, t: p.timestamp });
         this.estado.set('ok');
       },
