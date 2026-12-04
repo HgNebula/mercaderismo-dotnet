@@ -40,6 +40,15 @@ Arquitectura (Clean Architecture): `Domain` ← `Application` ← `Infrastructur
 
 > **Documentación completa, paso a paso y con los conceptos explicados: [`docs/DOCUMENTACION.md`](docs/DOCUMENTACION.md)** (decisiones, pruebas, riesgos del modo sin conexión).
 
+## Demo en vivo (sin instalar nada)
+
+**https://hgnebula.github.io/demos/mercaderismo/index.html**
+
+- Es el mismo frontend Angular. En lugar de la API real, un interceptor responde las llamadas `/api` con un servidor simulado en TypeScript que usa **SQLite compilado a WebAssembly** ([sql.js](https://sql.js.org)).
+- Los datos se guardan solo en el navegador de quien la prueba.
+- Al entrar, **ORI** (una mascota guía) ofrece un tutorial del panel y de la app, y luego responde preguntas frecuentes. El guion está en [`ori-mercaderismo.ts`](web/src/app/core/demo/ori-mercaderismo.ts); la mascota viene del proyecto ori-guia, copiada en `web/src/app/core/demo/ori/`.
+- El código está en [`web/src/app/core/demo/`](web/src/app/core/demo/) y solo entra al compilar con `npx ng build --configuration demo`, gracias a `fileReplacements` de `src/entorno.ts`. El build normal no lo incluye.
+
 ## Probarlo con Docker (un comando)
 
 ```bash

@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
 import { filter } from 'rxjs';
 import { VERSION_APP } from './version';
+import { DEMO } from '../../entorno';
 
 /**
  * Actualizaciones de la app. Dos niveles:
@@ -69,6 +70,7 @@ export class Actualizacion {
 
   /** Pregunta a la API la versión mínima. Sin red o con error NO bloquea nada: solo se bloquea con una respuesta clara. */
   private async consultarMinima(): Promise<void> {
+    if (DEMO) return; // en la demo no hay servidor al que preguntar
     try {
       const r = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       if (!r.ok) return;

@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { Punto } from '../../shared/geo';
+import { DEMO } from '../../../entorno';
 
 export interface Posicion extends Punto {
   /** Radio de incertidumbre en metros (menor = mejor). */
@@ -61,6 +62,8 @@ export class Gps {
   }
 
   private encender(): void {
+    // Demo: no se pide permiso de ubicación; la posición la simula la pantalla (en el local, lejos, o recorrido del mapa)
+    if (DEMO) return void (this.estado() !== 'ok' && this.estado.set('buscando'));
     if (!('geolocation' in navigator)) return this.estado.set('error');
     if (this.estado() !== 'ok') this.estado.set('buscando');
     this.id = navigator.geolocation.watchPosition(

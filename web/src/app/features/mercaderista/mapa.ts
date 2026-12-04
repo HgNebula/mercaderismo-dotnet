@@ -8,6 +8,7 @@ import { etiquetaEstado } from '../../shared/fechas';
 import { Gps } from './gps';
 import { RutaCalculada, Rutas, metrosRestantes } from './rutas';
 import { formatoDistancia, hablado, horaDeLlegada, proyectarEnRuta, rumboEntre, siguientePaso, textoPaso, trayectoSimulado } from '../../shared/ruta';
+import { DEMO } from '../../../entorno';
 
 const COLORES: Record<string, string> = {
   PENDIENTE: '#d97706', EN_CURSO: '#504141', REALIZADA: '#16a34a', NO_REALIZADA: '#761f21', POR_REVISAR: '#ea580c',
@@ -238,7 +239,7 @@ export class Mapa implements OnDestroy {
   private rumbo = ROTACION_3D;
   private anunciados = new Set<string>();
   private temporizadorDemo: ReturnType<typeof setInterval> | null = null;
-  private readonly demo = this.consulta.has('simular');
+  private readonly demo = DEMO || this.consulta.has('simular'); // en la demo pública el recorrido siempre es simulado
   private liberarGps: (() => void) | null = null;
   private parametrosPendientes = true;
   private ajustadoInicial = false;
@@ -285,7 +286,7 @@ export class Mapa implements OnDestroy {
   // ---------------------------------------------------------------- creación
   private crearMapa(): void {
     // El trabajador que decodifica los mosaicos es un archivo aparte: angular.json lo copia a /maplibre/
-    setWorkerUrl(new URL('/maplibre/maplibre-gl-worker.mjs', document.baseURI).href);
+    setWorkerUrl(new URL('maplibre/maplibre-gl-worker.mjs', document.baseURI).href); // relativa al base href: sirve también si la app vive en una subcarpeta (demo)
     const mapa = new MapaGL({
       container: this.lienzo().nativeElement,
       style: ESTILO,

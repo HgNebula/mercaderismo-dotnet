@@ -1,14 +1,21 @@
 import { Component, inject } from '@angular/core';
+import { NgComponentOutlet } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
+import { componentesDemo } from '../entorno';
 import { Actualizacion } from './core/actualizacion';
 import { Avisos } from './core/avisos';
 import { Instalacion } from './core/instalacion';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, NgComponentOutlet],
   template: `
     <router-outlet />
+
+    <!-- Solo en el build de demo: la etiqueta «DEMO» (en el build normal la lista está vacía) -->
+    @for (c of extras; track $index) {
+      <ng-container *ngComponentOutlet="c" />
+    }
 
     <!-- Aviso OPCIONAL de versión nueva (barra de vidrio en la parte inferior) -->
     @if (actualizacion.hayVersionNueva() && !actualizacion.obligatoria()) {
@@ -66,5 +73,6 @@ import { Instalacion } from './core/instalacion';
 export class App {
   protected readonly avisos = inject(Avisos);
   protected readonly actualizacion = inject(Actualizacion);
+  protected readonly extras = componentesDemo;
   private readonly instalacion = inject(Instalacion); // se crea al arrancar: el evento de instalación puede llegar muy pronto
 }

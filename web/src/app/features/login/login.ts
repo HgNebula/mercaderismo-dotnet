@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { mensajeDe } from '../../core/api';
 import { Sesion } from '../../core/sesion';
+import { DEMO } from '../../../entorno';
 
 @Component({
   selector: 'app-login',
@@ -30,6 +31,15 @@ import { Sesion } from '../../core/sesion';
         <button class="btn btn-primario entrar" type="submit" [disabled]="enviando() || !usuario().trim() || !clave()">
           {{ enviando() ? 'Entrando…' : 'Ingresar' }}
         </button>
+
+        @if (demo) {
+          <!-- Solo en la demo pública: entrar sin escribir las claves -->
+          <div class="demo-accesos">
+            <span>Demo · entra como</span>
+            <button class="btn-ghost" type="button" [disabled]="enviando()" (click)="entrarComo('analista', 'analista1234')">Analista (panel)</button>
+            <button class="btn-ghost" type="button" [disabled]="enviando()" (click)="entrarComo('merca_test', 'test1234')">Mercaderista (app)</button>
+          </div>
+        }
       </form>
     </main>
   `,
@@ -39,6 +49,8 @@ import { Sesion } from '../../core/sesion';
     h1 { text-align: center; font-size: 2.2rem; letter-spacing: -0.04em; }
     .sub { margin: -8px 0 8px; text-align: center; color: var(--suave); font-weight: 600; }
     .entrar { margin-top: 6px; padding: 12px; font-size: 15px; }
+    .demo-accesos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 12px; border-top: 1px solid rgba(0, 0, 0, 0.08); }
+    .demo-accesos span { grid-column: 1 / -1; text-align: center; color: var(--suave); font-size: 13px; font-weight: 600; }
   `,
 })
 export class Login {
@@ -50,6 +62,14 @@ export class Login {
   protected readonly clave = signal('');
   protected readonly enviando = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly demo = DEMO;
+
+  /** Demo: llena las credenciales de ejemplo y entra. */
+  protected entrarComo(usuario: string, clave: string): void {
+    this.usuario.set(usuario);
+    this.clave.set(clave);
+    void this.entrar();
+  }
 
   protected async entrar(): Promise<void> {
     this.enviando.set(true);

@@ -1,4 +1,4 @@
-import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Avisos } from '../../core/avisos';
@@ -7,6 +7,7 @@ import { Jornada } from '../../core/local/jornada';
 import { MARGEN_METROS, distanciaMetros, textoDistancia } from '../../shared/geo';
 import { comprimirFoto } from '../../shared/imagen';
 import { Gps } from './gps';
+import { DEMO, fotoDeEjemplo } from '../../../entorno';
 
 /**
  * Marcar entrada o salida: GPS + foto de cámara. No se calcula nada «oficial» aquí: se guarda la marcación en el
@@ -50,6 +51,15 @@ import { Gps } from './gps';
           }
         </section>
 
+        @if (demo) {
+          <!-- Solo en la demo pública: no hay GPS real, se elige dónde «está» la persona -->
+          <div class="liquido demo-simular">
+            <span>Demo · ubicación simulada</span>
+            <button class="btn-ghost" (click)="ponerEn(0)">En el local</button>
+            <button class="btn-ghost" (click)="ponerEn(450)">A 450 m</button>
+          </div>
+        }
+
         <!-- Cámara: en el celular abre la cámara trasera directamente -->
         <input #archivo type="file" accept="image/*" capture="environment" hidden (change)="alElegirFoto($event)" />
         <button class="disparador" [class.con-foto]="!!vistaPrevia()" (click)="archivo.click()" [disabled]="procesando()">
@@ -62,6 +72,8 @@ import { Gps } from './gps';
         </button>
         @if (vistaPrevia()) {
           <button class="btn-ghost" style="justify-self:center" (click)="archivo.click()">Repetir foto</button>
+        } @else if (demo) {
+          <button class="btn-ghost" style="justify-self:center" (click)="usarFotoDeEjemplo()" [disabled]="procesando()">Usar foto de ejemplo</button>
         }
 
         @if (estimada() !== null && estimada()! > margen) {
@@ -99,6 +111,15 @@ export class Marcar implements OnDestroy {
   protected readonly procesando = signal(false);
   protected readonly guardando = signal(false);
   protected justificacion = '';
+  protected readonly demo = DEMO;
+
+  constructor() {
+    // Demo: al abrir la visita se simula estar en el local (si no hay posición o la que hay es de otro lado)
+    if (DEMO) effect(() => {
+      const v = this.visita(), p = this.gps.posicion();
+      if (v && (!p || distanciaMetros(p, { lat: v.plan.latitud, lng: v.plan.longitud }) > 2000)) this.ponerEn(0);
+    });
+  }
 
   protected readonly estimada = computed(() => {
     const p = this.gps.posicion();
@@ -159,6 +180,26 @@ export class Marcar implements OnDestroy {
       this.avisos.error('No se pudo guardar la marcación en el teléfono. Revisa el espacio disponible.');
     } finally {
       this.guardando.set(false);
+    }
+  }
+
+  /** Demo: pone la «ubicación» a tantos metros al norte del local (con 0 queda a unos 15 m, dentro del margen). */
+  protected ponerEn(metros: number): void {
+    const v = this.visita();
+    if (v) this.gps.inyectar(v.plan.latitud + (metros || 15) / 111_320, v.plan.longitud);
+  }
+
+  /** Demo: foto de una fachada dibujada, para probar sin cámara. */
+  protected async usarFotoDeEjemplo(): Promise<void> {
+    if (!fotoDeEjemplo) return;
+    this.procesando.set(true);
+    try {
+      const foto = await fotoDeEjemplo(this.visita()?.plan.nombre ?? 'Local');
+      this.soltarVistaPrevia();
+      this.foto.set(foto);
+      this.vistaPrevia.set(URL.createObjectURL(foto));
+    } finally {
+      this.procesando.set(false);
     }
   }
 

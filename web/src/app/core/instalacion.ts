@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { DEMO } from '../../entorno';
 
 /** El evento (todavía no estándar) con el que Chrome ofrece instalar la web como app. */
 interface EventoInstalar extends Event {
@@ -65,6 +66,7 @@ export class Instalacion {
 
   /** Para el banner: ofrecer instalar si todavía no está instalada y la persona no lo descartó. */
   deberiaOfrecer(): boolean {
+    if (DEMO) return false; // la demo del portafolio no se instala
     return !this.instalada() && !this.oculto() && (this.puedeInstalar() || this.esIos);
   }
 

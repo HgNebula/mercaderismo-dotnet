@@ -768,3 +768,19 @@ body:has(.merca) .barra-version {
 .banner-instalar small {
   color: var(--suave);
 }
+
+/* Solo en la demo pública: selector de ubicación simulada en la pantalla de marcar */
+.demo-simular {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.demo-simular span {
+  color: var(--suave);
+  margin-right: auto;
+}
