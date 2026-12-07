@@ -1,4 +1,4 @@
-/*! ori-guia 1.0.0 · ORI, mascota guía (tutorial + preguntas frecuentes) · Darlan Garcés · MIT
+/*! ori-guia 1.1.0 · ORI, mascota guía (tutorial + preguntas frecuentes) · Darlan Garcés · MIT
  *  Archivo generado: no se edita aquí. Fuente y documentación en el proyecto ori-guia. */
 /** Elemento de un paso: selector CSS, el primer elemento visible con ese texto, o una función que lo devuelve. */
 export type RefElemento = string | { texto: string | RegExp; en?: string } | (() => Element | null)
@@ -45,6 +45,10 @@ export interface OpcionesOri {
   pregunta?: string
   siNo?: [string, string]
   alRechazar?: string
+  /** Lo que dice ORI cuando alguien vuelve (ya vio la oferta antes); una vez por sesión del navegador. '' = no decir nada. */
+  vuelta?: string
+  /** Botones de la vuelta: [sí, no]. */
+  vueltaSiNo?: [string, string]
   fin?: string
   noSe?: string[]
   tutorial?: Paso[]

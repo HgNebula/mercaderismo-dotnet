@@ -1,4 +1,4 @@
-/*! ori-guia 1.0.0 · ORI, mascota guía (tutorial + preguntas frecuentes) · Darlan Garcés · MIT
+/*! ori-guia 1.1.0 · ORI, mascota guía (tutorial + preguntas frecuentes) · Darlan Garcés · MIT
  *  Archivo generado: no se edita aquí. Fuente y documentación en el proyecto ori-guia. */
 const r = {
   linea: "#24121a",
@@ -95,7 +95,7 @@ function g(t, e, o, i) {
 function R(t, e, o, i, s) {
   x(t, e, o, i, s, 4), m(t, r.cup, 2.6), t.fillStyle = r.cupO, t.fillRect(e + (i > 10 ? 2 : 1.5), o + 3, i > 10 ? i - 4 : i - 3, 3), t.strokeStyle = r.linea, t.lineWidth = 2.6, x(t, e, o, i, s, 4), t.stroke();
 }
-function U(t, e, o, i) {
+function Q(t, e, o, i) {
   t.beginPath(), t.moveTo(-e, o + 2), t.bezierCurveTo(-e - 2, -66, e + 2, -66, e, o + 2), t.closePath(), m(t, r.gorro, 3), t.save(), t.clip(), t.strokeStyle = r.gorroO, t.lineWidth = 1.6;
   for (let a = -e + 5; a < e; a += 6.5)
     t.beginPath(), t.moveTo(a * 0.96, o - 11), t.quadraticCurveTo(a * 0.7, -52, a * 0.28, -66), t.stroke();
@@ -111,13 +111,13 @@ function ft(t, e, o) {
     x(t, -33, -46, 66, 49, [14, 14, 22, 22]), m(t, r.piel, 3), t.fillStyle = r.pielO, t.beginPath(), t.roundRect(-30, -4, 60, 5, [0, 0, 18, 18]), t.fill(), R(t, -43, -30, 11, 27), R(t, 32, -30, 11, 27), t.fillStyle = r.pelo;
     for (let a = -24; a <= 20; a += 8)
       t.beginPath(), t.moveTo(a, -29), t.lineTo(a + 8, -29), t.lineTo(a + 4 + (a % 16 ? 1 : -1), -22), t.closePath(), t.fill();
-    U(t, 35, -27, !1);
+    Q(t, 35, -27, !1);
     for (const a of [-1, 1])
       x(t, a < 0 ? -30 : 4, -27, 26, 19, 4.5), m(t, "rgba(255,255,255,.14)", 3.8);
     t.strokeStyle = r.linea, t.lineWidth = 3.4, t.beginPath(), t.moveTo(-4, -20), t.lineTo(4, -20), t.stroke(), t.beginPath(), t.moveTo(-30, -22), t.lineTo(-33, -22), t.moveTo(30, -22), t.lineTo(33, -22), t.stroke();
     const i = o.ojos === "guiño" ? "abiertos" : o.ojos, s = o.ojos === "guiño" ? "cerrados" : o.ojos;
     J(t, i, -17, -17.5), J(t, s, 17, -17.5), T(t, -23, -6.5, 6, 3.4, r.rubor, 0), T(t, 23, -6.5, 6, 3.4, r.rubor, 0), g(t, o.boca, 0, -4);
-  } else e === "arriba" ? (x(t, -33, -46, 66, 49, [14, 14, 22, 22]), m(t, r.piel, 3), R(t, -43, -30, 11, 27), R(t, 32, -30, 11, 27), t.fillStyle = r.pelo, t.beginPath(), t.roundRect(-31, -26, 62, 22, [0, 0, 20, 20]), t.fill(), t.lineWidth = 3, t.strokeStyle = r.linea, t.stroke(), U(t, 35, -22, !1)) : (R(t, -30, -38, 8, 16), x(t, -27, -46, 59, 49, [14, 14, 22, 22]), m(t, r.piel, 3), t.fillStyle = r.pielO, t.beginPath(), t.roundRect(-24, -4, 54, 5, [0, 0, 18, 18]), t.fill(), t.fillStyle = r.pelo, t.beginPath(), t.roundRect(-26, -30, 17, 22, [0, 0, 8, 12]), t.fill(), T(t, 33, -12, 3.6, 3.6, r.piel, 2.6), U(t, 31, -27, !0), x(t, 9, -27, 24, 19, 4.5), m(t, "rgba(255,255,255,.14)", 3.8), t.strokeStyle = r.linea, t.lineWidth = 2.8, t.beginPath(), t.moveTo(10, -18), t.lineTo(-9, -18), t.stroke(), J(t, o.ojos === "guiño" ? "cerrados" : o.ojos, 22.5, -17.5), T(t, 15, -6.5, 5.6, 3.2, r.rubor, 0), g(t, o.boca, 24, -4), R(t, -15, -30, 16, 28));
+  } else e === "arriba" ? (x(t, -33, -46, 66, 49, [14, 14, 22, 22]), m(t, r.piel, 3), R(t, -43, -30, 11, 27), R(t, 32, -30, 11, 27), t.fillStyle = r.pelo, t.beginPath(), t.roundRect(-31, -26, 62, 22, [0, 0, 20, 20]), t.fill(), t.lineWidth = 3, t.strokeStyle = r.linea, t.stroke(), Q(t, 35, -22, !1)) : (R(t, -30, -38, 8, 16), x(t, -27, -46, 59, 49, [14, 14, 22, 22]), m(t, r.piel, 3), t.fillStyle = r.pielO, t.beginPath(), t.roundRect(-24, -4, 54, 5, [0, 0, 18, 18]), t.fill(), t.fillStyle = r.pelo, t.beginPath(), t.roundRect(-26, -30, 17, 22, [0, 0, 8, 12]), t.fill(), T(t, 33, -12, 3.6, 3.6, r.piel, 2.6), Q(t, 31, -27, !0), x(t, 9, -27, 24, 19, 4.5), m(t, "rgba(255,255,255,.14)", 3.8), t.strokeStyle = r.linea, t.lineWidth = 2.8, t.beginPath(), t.moveTo(10, -18), t.lineTo(-9, -18), t.stroke(), J(t, o.ojos === "guiño" ? "cerrados" : o.ojos, 22.5, -17.5), T(t, 15, -6.5, 5.6, 3.2, r.rubor, 0), g(t, o.boca, 24, -4), R(t, -15, -30, 16, 28));
 }
 function bt(t, e = {}) {
   const o = { vista: "abajo", fase: 0, anda: 0, bob: 0, ojos: "abiertos", boca: "ninguna", brazoI: 0, brazoD: 0, agacha: 0, alto: 0, aire: 0, sentado: 0, cab: 0, cabX: 0, incl: 0, cuelga: 0, sombra: 1, objeto: null, golpe: 0, colgado: 0, patea: 0, ...e }, i = o.vista === "der" || o.vista === "izq", s = o.vista === "izq";
@@ -148,8 +148,8 @@ function bt(t, e = {}) {
     j(t, -9 - C, b, !1), j(t, 9 + C, S + o.golpe * 3.5, !1);
   }
   t.save(), t.translate(0, f ? -4 : 0), t.translate(0, y ? 24 : f ? f * 17 : 0), t.save(), t.translate(0, v * 0.6);
-  const w = -50, $ = [], L = (b, S, C, H, F, A, D) => {
-    S > 1.7 || A ? $.push([b, S, C, H, F, A, D]) : K(t, b, w, S, C, H, F, A, D);
+  const w = -50, $ = [], L = (b, S, C, H, F, A, N) => {
+    S > 1.7 || A ? $.push([b, S, C, H, F, A, N]) : K(t, b, w, S, C, H, F, A, N);
   };
   if (i) {
     const b = c * n * 0.8;
@@ -159,7 +159,7 @@ function bt(t, e = {}) {
     Z(t, o.vista), L(-27 * S, 0.12 + b + o.brazoI, 1, S > 0, !1, null, o.estiraI), L(27 * S, 0.12 - b + o.brazoD, -1, !1, !1, o.objeto, o.estiraD);
   }
   t.restore(), t.save(), t.translate(o.cabX, -56 + v + (f ? f * 3 : 0)), t.rotate(o.cab), ft(t, o.vista, o), t.restore();
-  for (const [b, S, C, H, F, A, D] of $) K(t, b, w + v * 0.6, S, C, H, F, A, D);
+  for (const [b, S, C, H, F, A, N] of $) K(t, b, w + v * 0.6, S, C, H, F, A, N);
   t.restore(), t.restore();
 }
 function mt(t, e) {
@@ -171,7 +171,7 @@ function mt(t, e) {
   }
   t.restore();
 }
-const ut = 1.5, P = 120 / ut, I = 180 / ut, q = 4, E = ["#24121a", "#c91f2b", "#8f1424", "#e8454f", "#cf9162", "#a8683f", "#e0a97c", "#f0928f", "#1d1d22", "#34353d", "#3b4249", "#59626a", "#585a60", "#3f4045", "#c5c0b2", "#8f8a7c", "#2a1a15", "#c07a45", "#3f63a8", "#ffffff", "#e9d9c4", "#6b1f26", "#9aa1a8", "#2a160f", "#c48a4f", "#6e4426", "#e0b07a", "#7a2a22", "#4a3b30", "#bfc4c9", "#41503a", "#64784f", "#e0b443", "#5a5e66", "#6a6c72", "#ffd75e"].map((t) => [1, 3, 5].map((e) => parseInt(t.slice(e, e + 2), 16))), tt = /* @__PURE__ */ new Map(), N = new Float32Array(E.length), vt = (t, e, o) => {
+const ut = 1.5, P = 120 / ut, I = 180 / ut, M = 4, E = ["#24121a", "#c91f2b", "#8f1424", "#e8454f", "#cf9162", "#a8683f", "#e0a97c", "#f0928f", "#1d1d22", "#34353d", "#3b4249", "#59626a", "#585a60", "#3f4045", "#c5c0b2", "#8f8a7c", "#2a1a15", "#c07a45", "#3f63a8", "#ffffff", "#e9d9c4", "#6b1f26", "#9aa1a8", "#2a160f", "#c48a4f", "#6e4426", "#e0b07a", "#7a2a22", "#4a3b30", "#bfc4c9", "#41503a", "#64784f", "#e0b443", "#5a5e66", "#6a6c72", "#ffd75e"].map((t) => [1, 3, 5].map((e) => parseInt(t.slice(e, e + 2), 16))), tt = /* @__PURE__ */ new Map(), D = new Float32Array(E.length), vt = (t, e, o) => {
   const i = t >> 2 << 12 | e >> 2 << 6 | o >> 2;
   let s = tt.get(i);
   if (s === void 0) {
@@ -184,24 +184,24 @@ const ut = 1.5, P = 120 / ut, I = 180 / ut, q = 4, E = ["#24121a", "#c91f2b", "#
   return s;
 };
 function xt(t, e) {
-  const o = t.getContext("2d", { willReadFrequently: !0 }).getImageData(0, 0, P * q, I * q).data, i = e.data, s = P * q;
+  const o = t.getContext("2d", { willReadFrequently: !0 }).getImageData(0, 0, P * M, I * M).data, i = e.data, s = P * M;
   for (let a = 0; a < I; a++) for (let l = 0; l < P; l++) {
-    N.fill(0);
+    D.fill(0);
     let n = 0;
-    for (let u = 0; u < q; u++) for (let p = 0; p < q; p++) {
-      const v = ((a * q + u) * s + l * q + p) * 4;
+    for (let u = 0; u < M; u++) for (let p = 0; p < M; p++) {
+      const v = ((a * M + u) * s + l * M + p) * 4;
       if (o[v + 3] < 128) continue;
       n++;
       const f = vt(o[v], o[v + 1], o[v + 2]);
-      N[f] += f === 0 ? 2.2 : 1;
+      D[f] += f === 0 ? 2.2 : 1;
     }
     const h = (a * P + l) * 4;
-    if (n < q * q / 2) {
+    if (n < M * M / 2) {
       i[h + 3] = 0;
       continue;
     }
     let c = 0;
-    for (let u = 1; u < E.length; u++) N[u] > N[c] && (c = u);
+    for (let u = 1; u < E.length; u++) D[u] > D[c] && (c = u);
     i[h] = E[c][0], i[h + 1] = E[c][1], i[h + 2] = E[c][2], i[h + 3] = 255;
   }
 }
@@ -295,23 +295,23 @@ const st = (t) => /[\p{L}\p{N}]/u.test(t), St = new Set("a al algo como con cual
   framework: "stack",
   hecho: "stack",
   construido: "stack"
-}, Mt = (t) => String(t).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ\s]/g, " ").replace(/\s+/g, " ").trim();
-function Q(t) {
-  const e = Mt(t).split(" ").filter(Boolean).map((i) => Tt[i] || i), o = e.filter((i) => !St.has(i));
+}, qt = (t) => String(t).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ\s]/g, " ").replace(/\s+/g, " ").trim();
+function U(t) {
+  const e = qt(t).split(" ").filter(Boolean).map((i) => Tt[i] || i), o = e.filter((i) => !St.has(i));
   return o.length ? o : e;
 }
-function qt(t, e) {
+function Mt(t, e) {
   if (t === e) return !0;
   let o = 0;
   for (; o < t.length && o < e.length && t[o] === e[o]; ) o++;
   return o >= 5 || o >= 4 && Math.min(t.length, e.length) <= 6 || o >= 3 && Math.max(t.length, e.length) <= 5;
 }
-const rt = (t, e) => t.filter((o) => e.some((i) => qt(o, i))).length;
+const rt = (t, e) => t.filter((o) => e.some((i) => Mt(o, i))).length;
 function kt(t) {
-  return t.map((e, o) => ({ ...e, i: o, conjuntos: e.preguntas.map(Q), claves: (e.claves || []).flatMap(Q) }));
+  return t.map((e, o) => ({ ...e, i: o, conjuntos: e.preguntas.map(U), claves: (e.claves || []).flatMap(U) }));
 }
 function Ct(t, e) {
-  const o = [...new Set(Q(e))];
+  const o = [...new Set(U(e))];
   if (!o.length || !t.length) return { mejor: null, puntaje: 0, parecidas: [] };
   const i = (a) => {
     let l = 0;
@@ -368,7 +368,7 @@ input:focus-visible{outline:3px solid var(--ori-oro);outline-offset:1px}
 .pestana.izq{left:0;border-left:0;border-radius:0 8px 8px 0}.pestana.der{right:0;border-right:0;border-radius:8px 0 0 8px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.foco{transition:none;animation:none}.globo{transition:none}}
-`, z = () => matchMedia("(prefers-reduced-motion: reduce)").matches, M = (t) => new Promise((e) => setTimeout(e, t)), G = (t, e, o) => Math.max(e, Math.min(o, t)), nt = (t, e, o) => t + (e - t) * o, Pt = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2, W = (t) => String(t).replace(/[&<>"']/g, (e) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[e]), V = (t) => W(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"), lt = (t) => String(t).replace(/\*\*(.+?)\*\*/g, "$1"), _ = (t) => t[Math.floor(Math.random() * t.length)];
+`, z = () => matchMedia("(prefers-reduced-motion: reduce)").matches, q = (t) => new Promise((e) => setTimeout(e, t)), G = (t, e, o) => Math.max(e, Math.min(o, t)), nt = (t, e, o) => t + (e - t) * o, Pt = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2, W = (t) => String(t).replace(/[&<>"']/g, (e) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[e]), V = (t) => W(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"), lt = (t) => String(t).replace(/\*\*(.+?)\*\*/g, "$1"), _ = (t) => t[Math.floor(Math.random() * t.length)];
 function ct(t) {
   if (!t) return null;
   const e = (i) => i && i.getClientRects().length > 0;
@@ -390,6 +390,8 @@ const Lt = {
   saludo: "¡Hola! Soy **ORI**, la versión en dibujo de Darlan.",
   pregunta: "¿Quieres que te muestre cómo funciona {proyecto}? Son un par de minutos.",
   siNo: ["¡Sí, muéstrame!", "No, gracias"],
+  vuelta: "¡Veo que has vuelto! ¿Quieres que te guíe otra vez por {proyecto}?",
+  vueltaSiNo: ["Sí, guíame", "No, gracias"],
   alRechazar: "Va. Si cambias de opinión o tienes una duda, haz clic en mí.",
   fin: "¡Eso es todo! Ahora puedes explorar solo. Si tienes dudas, pregúntame: sé bastante de {proyecto}.",
   noSe: ["Mmm, eso no lo tengo anotado. Prueba con alguna de estas:", "No estoy seguro de entenderte. ¿Es alguna de estas?"],
@@ -436,7 +438,7 @@ class jt {
       <button class="pestana ${this.o.lado}" type="button" hidden>ORI ✦</button>
       <p class="sr" aria-live="polite"></p>`, document.body.append(e), this.$ = (s) => o.querySelector(s), this.btn = this.$(".ori"), this.globo = this.$(".globo"), this.foco = this.$(".foco"), this.lector = this.$(".sr");
     const i = this.$("canvas");
-    return this.cx = i.getContext("2d"), this.cx.imageSmoothingEnabled = !1, this.grande = document.createElement("canvas"), this.grande.width = P * q, this.grande.height = I * q, this.gg = this.grande.getContext("2d", { willReadFrequently: !0 }), this.salida = this.cx.createImageData(P, I), this.lienzo = i, this.btn.addEventListener("click", () => this.alTocar()), this.$(".pestana").addEventListener("click", () => this.mostrar()), this.alTecla = (s) => {
+    return this.cx = i.getContext("2d"), this.cx.imageSmoothingEnabled = !1, this.grande = document.createElement("canvas"), this.grande.width = P * M, this.grande.height = I * M, this.gg = this.grande.getContext("2d", { willReadFrequently: !0 }), this.salida = this.cx.createImageData(P, I), this.lienzo = i, this.btn.addEventListener("click", () => this.alTocar()), this.$(".pestana").addEventListener("click", () => this.mostrar()), this.alTecla = (s) => {
       s.key === "Escape" && (this.modo === "tutorial" || this.modo === "chat" || this.modo === "menu") && this.cerrar();
     }, addEventListener("keydown", this.alTecla), this.alMover = (s) => {
       this.raton = [s.clientX, s.clientY, performance.now()];
@@ -447,7 +449,25 @@ class jt {
   }
   async aparecer() {
     const e = this.casa();
-    this.pos = { ...e, y: innerHeight + 10 }, this.btn.hidden = !1, await this.saltaA(e), this.estado.visto ? this.estado.saludado || this.guarda({ saludado: !0 }) : (this.modo = "oferta", await this.ofrecer());
+    this.pos = { ...e, y: innerHeight + 10 }, this.btn.hidden = !1, await this.saltaA(e), this.estado.visto ? this.o.vuelta && this.o.tutorial.length && !this.yaRecibido() ? await this.recibe() : this.estado.saludado || this.guarda({ saludado: !0 }) : (this.modo = "oferta", await this.ofrecer());
+  }
+  // ---------- 1b. alguien que vuelve: ofrece repetir el tutorial (una vez por sesión del navegador) ----------
+  yaRecibido() {
+    const e = this.o.clave + ":vuelta";
+    try {
+      if (sessionStorage.getItem(e)) return !0;
+      sessionStorage.setItem(e, "1");
+    } catch {
+    }
+    return !1;
+  }
+  async recibe() {
+    this.modo = "oferta", this.actua("saluda");
+    const [e, o] = this.o.vueltaSiNo;
+    await this.dice(this.o.vuelta, { tono: "feliz", botones: [
+      { texto: e, prim: !0, accion: () => this.tutorial() },
+      { texto: o, accion: () => this.rechaza() }
+    ] }), this.modo === "oferta" && this.actua("quieto");
   }
   // ---------- posición de ORI ----------
   escala() {
@@ -467,10 +487,10 @@ class jt {
   // va a un punto con un saltito en arco (o aparece directo si la persona pidió menos movimiento)
   saltaA(e) {
     if (z() || !this.pos)
-      return this.pos = e, this.viaje = null, M(0);
+      return this.pos = e, this.viaje = null, q(0);
     const o = Math.hypot(e.x - this.pos.x, e.y - this.pos.y);
     if (o < 4)
-      return this.pos = e, M(0);
+      return this.pos = e, q(0);
     const i = G(380 + o * 0.5, 420, 900);
     return new Promise((s) => {
       this.viaje = { de: { ...this.pos }, a: e, t0: performance.now(), dura: i, arco: Math.min(120, 30 + o * 0.15), ok: s };
@@ -483,7 +503,7 @@ class jt {
   parpadeo() {
     (async () => {
       for (; !this.muerto; )
-        await M(2400 + Math.random() * 2600), this.guino = 1, await M(150), this.guino = 0;
+        await q(2400 + Math.random() * 2600), this.guino = 1, await q(150), this.guino = 0;
     })();
   }
   pinta(e, o) {
@@ -558,7 +578,7 @@ class jt {
       for (let d = 0; d < f.length; d++) {
         if (h !== this.ciclo) return !1;
         if (y) break;
-        p.textContent = f.slice(0, d + 1), st(f[d]) && at(l), await M(f[d] === "." || f[d] === "?" ? 160 : 26);
+        p.textContent = f.slice(0, d + 1), st(f[d]) && at(l), await q(f[d] === "." || f[d] === "?" ? 160 : 26);
       }
     return h !== this.ciclo ? !1 : (p.innerHTML = V(v), this.hablando = !1, !0);
   }
@@ -578,7 +598,7 @@ class jt {
   async rechaza() {
     if (this.modo = "reposo", this.actua("quieto"), await this.dice(this.o.alRechazar)) {
       const o = this.ciclo;
-      await M(4500), o === this.ciclo && this.modo === "reposo" && this.ocultaGlobo();
+      await q(4500), o === this.ciclo && this.modo === "reposo" && this.ocultaGlobo();
     }
   }
   // ---------- clic en ORI: menú ----------
@@ -630,7 +650,7 @@ class jt {
   async muestraPaso() {
     let e = ++this.ciclo;
     const o = this.o.tutorial[this.paso], i = this.o.tutorial.length;
-    if (clearInterval(this.vigia), this.quitaClic?.(), this.vistos?.add(this.paso), this.actua("quieto"), this.ocultaGlobo(), o.ruta && this.o.rutaActual() !== o.ruta && (this.o.irA(o.ruta), await M(500)), o.antes)
+    if (clearInterval(this.vigia), this.quitaClic?.(), this.vistos?.add(this.paso), this.actua("quieto"), this.ocultaGlobo(), o.ruta && this.o.rutaActual() !== o.ruta && (this.o.irA(o.ruta), await q(500)), o.antes)
       try {
         await o.antes();
       } catch {
@@ -639,11 +659,11 @@ class jt {
     let s = null;
     if (o.elemento) {
       for (let u = 0; u < 5e3 && !(s = ct(o.elemento)); u += 200)
-        if (await M(200), e !== this.ciclo) return;
+        if (await q(200), e !== this.ciclo) return;
     }
     if (s) {
       const u = s.getBoundingClientRect();
-      (u.top < 60 || u.bottom > innerHeight - 20) && (s.scrollIntoView({ block: "center", behavior: z() ? "instant" : "smooth" }), await M(450)), this.objetivo = s, this.foco.hidden = !1, this.pintaFoco(), await this.colocaJuntoA(s);
+      (u.top < 60 || u.bottom > innerHeight - 20) && (s.scrollIntoView({ block: "center", behavior: z() ? "instant" : "smooth" }), await q(450)), this.objetivo = s, this.foco.hidden = !1, this.pintaFoco(), await this.colocaJuntoA(s);
     } else
       this.quitaFoco(), await this.saltaA(this.casa());
     if (e !== this.ciclo) return;
@@ -743,7 +763,7 @@ class jt {
     const o = ++this.ciclo, i = this.t(e), s = lt(i), a = this.agregaMsg("ori", "");
     if (a) {
       if (this.hablando = !0, !z()) for (let l = 0; l < s.length && o === this.ciclo; l++)
-        a.textContent = s.slice(0, l + 1), st(s[l]) && at(), l % 6 === 0 && (a.parentElement.scrollTop = 1e6), await M(18);
+        a.textContent = s.slice(0, l + 1), st(s[l]) && at(), l % 6 === 0 && (a.parentElement.scrollTop = 1e6), await q(18);
       a.innerHTML = V(i), this.hablando = !1, a._entrada && (a._entrada[1] = V(i)), a.parentElement.scrollTop = 1e6, this.colocaGlobo();
     }
   }
@@ -751,11 +771,11 @@ class jt {
     this.agregaMsg("yo", W(e));
     const o = e.toLowerCase();
     if (/tutorial|recorrido|guia|guía|muestrame|muéstrame/.test(o) && this.o.tutorial.length)
-      return await this.respondeOri("¡Claro! Vamos paso a paso."), await M(600), this.tutorial();
+      return await this.respondeOri("¡Claro! Vamos paso a paso."), await q(600), this.tutorial();
     if (/^(hola|buenas|hey|holi)\b/.test(o)) return this.respondeOri("¡Hola! ¿Qué quieres saber de {proyecto}?");
     if (/gracias|genial|excelente|chevere|chévere|bacan/.test(o))
       return this.actua("saluda"), setTimeout(() => this.actua("quieto"), 1400), this.respondeOri(_(["¡De nada! Para eso estoy.", "¡Con gusto!"]));
-    this.actua("piensa"), await M(z() ? 0 : 450), this.actua("quieto");
+    this.actua("piensa"), await q(z() ? 0 : 450), this.actua("quieto");
     const { mejor: i, puntaje: s, parecidas: a } = Ct(this.indice, e);
     if (i && s >= 0.34) {
       await this.respondeOri(i.respuesta);
