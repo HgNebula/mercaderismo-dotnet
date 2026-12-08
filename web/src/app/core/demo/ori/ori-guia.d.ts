@@ -1,4 +1,4 @@
-/*! ori-guia 1.1.0 · ORI, mascota guía (tutorial + preguntas frecuentes) · Darlan Garcés · MIT
+/*! ori-guia 1.2.0 · ORI, mascota guía (tutorial + preguntas frecuentes) · Darlan Garcés · MIT
  *  Archivo generado: no se edita aquí. Fuente y documentación en el proyecto ori-guia. */
 /** Elemento de un paso: selector CSS, el primer elemento visible con ese texto, o una función que lo devuelve. */
 export type RefElemento = string | { texto: string | RegExp; en?: string } | (() => Element | null)
@@ -58,6 +58,8 @@ export interface OpcionesOri {
   rutaActual?: () => string
   /** URL de la fuente Pixelify (opcional). */
   fuente?: string | null
+  /** Clave de localStorage: si vale 'sencilla', ORI usa una letra del sistema (por defecto 'portafolio:tipografia'). */
+  claveTipografia?: string
 }
 
 export declare class OriGuia {
